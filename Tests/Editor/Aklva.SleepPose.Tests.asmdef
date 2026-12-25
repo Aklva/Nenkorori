@@ -1,0 +1,28 @@
+{
+  "name": "Aklva.SleepPose.Tests",
+  "rootNamespace": "Aklva.SleepPose",
+  "includePlatforms": ["Editor"],
+  "references": [
+    "Aklva.SleepPose",
+    "Aklva.SleepPose.Editor",
+    "VRC.SDKBase",
+    "VRC.SDK3A",
+    "nadena.dev.ndmf",
+    "nadena.dev.ndmf.vrchat",
+    "nadena.dev.modular-avatar.core",
+    "jp.unisakistudio.posingsystem",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll",
+    "VRCSDKBase.dll",
+    "VRCSDK3A.dll",
+    "VRC.Dynamics.dll",
+    "VRC.SDK3.Dynamics.Contact.dll",
+    "VRC.SDK3.Dynamics.Constraint.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "Aklva.SleepPose.Editor",
+  "rootNamespace": "Aklva.SleepPose",
+  "includePlatforms": ["Editor"],
+  "references": [
+    "Aklva.SleepPose",
+    "VRC.SDKBase",
+    "VRC.SDK3A",
+    "nadena.dev.ndmf",
+    "nadena.dev.ndmf.vrchat",
+    "nadena.dev.modular-avatar.core",
+    "jp.unisakistudio.posingsystem",
+    "jp.unisakistudio.posingsystemeditor"
+  ]
+}

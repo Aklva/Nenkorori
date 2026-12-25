@@ -1,0 +1,5 @@
+{
+  "name": "Aklva.SleepPose",
+  "rootNamespace": "Aklva.SleepPose",
+  "references": ["VRC.SDKBase"]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "io.github.aklva.sleep-pose",
+  "displayName": "Sleep Pose",
+  "version": "0.1.0",
+  "unity": "2022.3",
+  "description": "可愛いポーズツールの寝姿勢を使った自動寝返り、足固定、姿勢矯正",
+  "vpmDependencies": {
+    "com.vrchat.avatars": ">=3.10.6 <3.11.0",
+    "nadena.dev.modular-avatar": "^1.19.5",
+    "nadena.dev.ndmf": "^1.15.1",
+    "jp.unisakistudio.kawaiiposing": "^3.2.0",
+    "jp.unisakistudio.posingsystem": "^3.3.2"
+  }
+}

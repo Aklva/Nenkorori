@@ -1,0 +1,123 @@
+using System.Collections.Generic;
+using System.Linq;
+using jp.unisakistudio.posingsystem;
+using UnityEditor;
+using UnityEngine;
+using VRC.SDK3.Avatars.Components;
+
+namespace Aklva.SleepPose
+{
+    internal static class SleepPoseSetup
+    {
+        const string Menu = "GameObject/Sleep Pose/睡眠ポーズを追加";
+        const string Prefab = "Packages/io.github.aklva.sleep-pose/Runtime/SleepPose.prefab";
+        const string Folder = "Assets/SleepPose/Presets";
+
+        [MenuItem(Menu, true)]
+        static bool CanInstall() => SelectedAvatar() != null;
+
+        static VRCAvatarDescriptor SelectedAvatar()
+        {
+            var selection = Selection.activeGameObject;
+            return selection && !EditorUtility.IsPersistent(selection)
+                ? selection.GetComponentInParent<VRCAvatarDescriptor>(true) : null;
+        }
+
+        [MenuItem(Menu, false, 49)]
+        static void Setup()
+        {
+            var avatar = SelectedAvatar();
+            if (avatar) Selection.activeGameObject = Install(avatar.gameObject).gameObject;
+        }
+
+        internal static SleepPoseSettings Install(GameObject avatar)
+        {
+            var existing = avatar.GetComponentInChildren<SleepPoseSettings>(true);
+            if (existing) return existing;
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(Prefab);
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(asset, avatar.transform);
+            Undo.RegisterCreatedObjectUndo(go, "睡眠ポーズを追加");
+            var settings = go.GetComponent<SleepPoseSettings>();
+            AddDefaults(settings, Catalog(avatar));
+            return settings;
+        }
+
+        internal static List<Choice> Catalog(GameObject avatar)
+        {
+            const string kawaii = "Packages/jp.unisakistudio.kawaiiposing/可愛いポーズ.prefab";
+            var source = avatar ? avatar.GetComponentInChildren<PosingSystem>(true) : null;
+            if (!source)
+            {
+                var asset = AssetDatabase.LoadAssetAtPath<GameObject>(kawaii);
+                if (asset) source = asset.GetComponentInChildren<PosingSystem>(true);
+            }
+            var choices = new List<Choice>();
+            if (!source) return choices;
+            foreach (var group in source.defines.Where(g => g.locomotionTypeValue is 32 or 33))
+            foreach (var item in group.animations)
+            {
+                if (item.animationClip is AnimationClip clip && clip)
+                    choices.Add(new Choice(clip, item.displayName, group.menuName, item.previewImage ? item.previewImage : item.icon));
+                if (item.rolloverSideAnimation)
+                    choices.Add(new Choice(item.rolloverSideAnimation, item.displayName + "の横向き", "寝返り用", null));
+            }
+            return choices;
+        }
+
+        internal sealed class Choice
+        {
+            public readonly AnimationClip Clip;
+            public readonly string Label, Group;
+            public readonly Texture2D Thumbnail;
+
+            public Choice(AnimationClip clip, string label, string group, Texture2D thumbnail)
+            {
+                Clip = clip;
+                Label = label;
+                Group = group;
+                Thumbnail = thumbnail;
+            }
+        }
+
+        // Clip names are stable across the localized and user-renamed pose menus.
+        internal static IEnumerable<SleepPreset> Defaults(List<Choice> choices)
+        {
+            AnimationClip Find(string name) => choices.Find(c => c.Clip.name == name)?.Clip;
+            SleepPreset Make(string name, string back, string left, string prone, string right = null)
+            {
+                var preset = ScriptableObject.CreateInstance<SleepPreset>();
+                preset.displayName = name;
+                preset.poses[0].clip = Find("SitSleepUp_" + back);
+                preset.poses[1].clip = Find(left);
+                preset.poses[2].clip = Find("SitSleepDown_" + prone);
+                preset.poses[3].clip = Find(right ?? left);
+                preset.poses[3].mirror = right == null;
+                return preset;
+            }
+            yield return Make("標準", "Straight", "SleepRollSide_LeftSleep", "Gudari");
+            yield return Make("リラックス", "Sleep", "SleepRollSide_Nap", "Gudari2");
+            yield return Make("丸まり", "Hizatate", "SleepRollSide_Cat", "Uzukumari");
+            yield return Make("抱きつき", "Dakishime", "SitSleepUp_LeftSleep", "NekorobiLeft", "SitSleepUp_RightSleep");
+        }
+
+        internal static void AddDefaults(SleepPoseSettings settings, List<Choice> choices)
+        {
+            if (!AssetDatabase.IsValidFolder("Assets/SleepPose")) AssetDatabase.CreateFolder("Assets", "SleepPose");
+            if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder("Assets/SleepPose", "Presets");
+            Undo.RecordObject(settings, "標準プリセットを設定");
+            foreach (var preset in Defaults(choices))
+            {
+                var path = $"{Folder}/{preset.displayName}.asset";
+                var saved = AssetDatabase.LoadAssetAtPath<SleepPreset>(path);
+                if (saved) Object.DestroyImmediate(preset);
+                else
+                {
+                    AssetDatabase.CreateAsset(preset, AssetDatabase.GenerateUniqueAssetPath(path));
+                    saved = preset;
+                }
+                if (!settings.presets.Contains(saved)) settings.presets.Add(saved);
+            }
+            PrefabUtility.RecordPrefabInstancePropertyModifications(settings);
+        }
+    }
+}

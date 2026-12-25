@@ -94,10 +94,12 @@ namespace Aklva.SleepPose
                 preset.poses[3].mirror = right == null;
                 return preset;
             }
-            yield return Make("標準", "Straight", "SleepRollSide_LeftSleep", "Gudari");
-            yield return Make("リラックス", "Sleep", "SleepRollSide_Nap", "Gudari2");
+            // Some prone clips rest the cheek on the ground. Keep their head
+            // tilt out of the side-roll sector when tracking resumes.
+            yield return Make("標準", "Straight", "SleepRollSide_LeftSleep", "Gudari3");
+            yield return Make("リラックス", "Sleep", "SleepRollSide_Nap", "Ikidaore");
             yield return Make("丸まり", "Hizatate", "SleepRollSide_Cat", "Uzukumari");
-            yield return Make("抱きつき", "Dakishime", "SitSleepUp_LeftSleep", "NekorobiLeft", "SitSleepUp_RightSleep");
+            yield return Make("抱きつき", "Dakishime", "SitSleepUp_NekoLeft", "Huse", "SitSleepUp_NekoRight");
         }
 
         internal static void AddDefaults(SleepPoseSettings settings, List<Choice> choices)

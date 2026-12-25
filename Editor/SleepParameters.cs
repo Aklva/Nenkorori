@@ -9,6 +9,8 @@ namespace Aklva.SleepPose
     {
         public const string Enabled = "SleepPose/Enabled";
         public const string Preset = "SleepPose/Preset";
+        public const string SelectPreset = "SleepPose/SelectPreset";
+        public const string SelectDirection = "SleepPose/SelectDirection";
         public const string FootLock = "SleepPose/FootLock";
         public const string AutoRoll = "SleepPose/AutoRoll";
         public const string AutoCorrect = "SleepPose/AutoCorrect";

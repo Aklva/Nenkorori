@@ -58,6 +58,8 @@ namespace Aklva.SleepPose
             fx.AddParameter(Rolling, AnimatorControllerParameterType.Bool);
             foreach (var sensor in sensors.root.GetComponentsInChildren<VRC.SDK3.Dynamics.Contact.Components.VRCContactReceiver>())
                 fx.AddParameter(sensor.parameter, AnimatorControllerParameterType.Float);
+            Selection(fx, SelectPreset, settings.presets.Count);
+            Selection(fx, SelectDirection, 4);
             References(fx, sensors, samples, settings.autoCorrection);
             Heights(fx, samples, settings);
             Turn(fx, settings);
@@ -109,6 +111,23 @@ namespace Aklva.SleepPose
             var driver = state.AddStateMachineBehaviour<VRCAvatarParameterDriver>();
             driver.localOnly = true;
             driver.parameters.AddRange(parameters);
+        }
+
+        // Menu buttons reset to zero on release. Only the chosen value is synchronized.
+        // A manual direction must also stop automatic turns until the user re-enables them.
+        static void Selection(AnimatorController fx, string key, int count)
+        {
+            fx.AddParameter(key, AnimatorControllerParameterType.Int);
+            var machine = Layer(fx, key == SelectPreset ? "Select preset" : "Select direction");
+            var idle = machine.AddState("Idle");
+            for (int index = 0; index < count; index++)
+            {
+                var choose = machine.AddState("Select " + index);
+                Go(idle, choose, Check(Local, If), Check(key, AnimatorConditionMode.Equals, index + 1));
+                if (key == SelectPreset) Drive(choose, Set(Preset, index));
+                else Drive(choose, Set(AutoRoll, 0), Set(Direction, index));
+                Go(choose, idle, Check(key, NotEqual, index + 1));
+            }
         }
 
         static void References(AnimatorController fx, SleepSensors sensors, PoseSample[,] samples, bool correction)

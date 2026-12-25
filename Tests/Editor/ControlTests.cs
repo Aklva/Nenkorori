@@ -3,6 +3,7 @@ using nadena.dev.modular_avatar.core;
 using NUnit.Framework;
 using UnityEditor.Animations;
 using UnityEngine;
+using VRC.Dynamics;
 using VRC.SDK3.Dynamics.Contact.Components;
 using VRC.SDK3.Dynamics.Constraint.Components;
 using VRC.SDKBase;
@@ -92,18 +93,37 @@ namespace Aklva.SleepPose.Tests
             for (int i = 0; i < Mathf.RoundToInt(seconds * 60); i++) animator.Update(1f / 60);
         }
 
-        // Compute the face proximity of each sphere, including its radius, from
-        // the generated transforms. This also checks sensor orientation and size.
-        void HeadRotation(Vector3 angles)
+        // Use the SDK's projection of each sphere against its generated box.
+        void SampleHead(Vector3 offset, Vector3 angles)
         {
+            sensors.root.GetComponentsInChildren<VRCPositionConstraint>().Single(c =>
+                c.name == "Head position").transform.localPosition = new Vector3(0, .1f, -.4f) + offset;
             sensors.root.GetComponentInChildren<VRCRotationConstraint>().transform.localRotation = Quaternion.Euler(angles);
-            var senders = sensors.root.GetComponentsInChildren<VRCContactSender>();
-            foreach (var receiver in sensors.root.GetComponentsInChildren<VRCContactReceiver>())
+            var previous = ContactManager.Inst;
+            var manager = settings.gameObject.AddComponent<ContactManager>();
+            ContactManager.Inst = manager;
+            try
             {
-                var sender = senders.Single(s => s.collisionTags[0] == receiver.collisionTags[0]);
-                var center = receiver.transform.InverseTransformPoint(sender.transform.TransformPoint(sender.position));
-                float projection = Vector3.Dot(center - receiver.position, receiver.rotation * Vector3.forward);
-                animator.SetFloat(receiver.parameter, Mathf.Clamp01(.5f + (projection + sender.radius) / receiver.size.z));
+                manager.Init();
+                foreach (var contact in sensors.root.GetComponentsInChildren<ContactBase>())
+                {
+                    contact.allowInit = true;
+                    contact.Start();
+                    contact.UpdateShape(false);
+                }
+                manager.collision.SyncShapesNow();
+                manager.collision.UpdateAndSchedule(.016f, true, default);
+                var senders = sensors.root.GetComponentsInChildren<VRCContactSender>();
+                foreach (var receiver in sensors.root.GetComponentsInChildren<VRCContactReceiver>())
+                {
+                    var sender = senders.Single(s => s.collisionTags[0] == receiver.collisionTags[0]);
+                    animator.SetFloat(receiver.parameter, receiver.CalculateProximity(sender));
+                }
+            }
+            finally
+            {
+                manager.Dispose();
+                ContactManager.Inst = previous;
             }
         }
 
@@ -115,11 +135,33 @@ namespace Aklva.SleepPose.Tests
         {
             animator.SetBool(FootLock, true);
             animator.SetBool(AutoRoll, false);
-            sensors.root.GetComponentsInChildren<VRCPositionConstraint>().Single(c =>
-                c.name == "Head position").transform.localPosition = new Vector3(0, .1f, -.4f);
-            HeadRotation(new Vector3(x, y, z));
+            SampleHead(Vector3.zero, new Vector3(x, y, z));
             Tick(.7f);
             Assert.AreEqual(correct, animator.GetBool(Correcting));
+        }
+
+        [TestCase(-.11f, .09f, .11f, false)]
+        [TestCase(-.13f, 0, 0, true)]
+        [TestCase(0, .11f, 0, true)]
+        [TestCase(0, 0, -.13f, true)]
+        public void RelativePositionRespectsEachConfiguredAxis(float x, float y, float z, bool correct)
+        {
+            animator.SetBool(FootLock, true);
+            SampleHead(new Vector3(x, y, z), Vector3.zero);
+            Tick(.7f);
+            Assert.AreEqual(correct, animator.GetBool(Correcting));
+        }
+
+        [TestCase(0, 90, 1)]
+        [TestCase(90, 0, 2)]
+        [TestCase(0, -90, 3)]
+        public void ScaledContactsMeasureHeightAndDirection(float pitch, float roll, int expected)
+        {
+            settings.transform.localScale = Vector3.one * 1.1f;
+            SampleHead(.2f * Vector3.up, new Vector3(pitch, 0, roll));
+            Tick(.5f);
+            Assert.AreEqual(expected, animator.GetInteger(Direction));
+            Assert.That(animator.GetFloat(FreeHeight), Is.EqualTo(.4f).Within(.0001f));
         }
 
         [Test]
@@ -182,6 +224,28 @@ namespace Aklva.SleepPose.Tests
             animator.SetBool(FootLock, false);
             Tick(.08f);
             Assert.IsFalse(animator.GetBool(Correcting));
+        }
+
+        [Test]
+        public void ManualButtonsPersistAfterReleaseAndCancelPendingTurns()
+        {
+            animator.SetFloat(SleepSensors.Ear, .93f);
+            Tick(.1f);
+            animator.SetInteger(SelectDirection, 4);
+            Tick(.1f);
+            animator.SetInteger(SelectDirection, 0);
+            Tick(.5f);
+            Assert.IsFalse(animator.GetBool(AutoRoll));
+            Assert.AreEqual(3, animator.GetInteger(Direction));
+
+            animator.SetInteger(SelectDirection, 1);
+            Tick(.1f);
+            animator.SetInteger(SelectDirection, 0);
+            Tick(.5f);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
+            animator.SetBool(AutoRoll, true);
+            Tick(.4f);
+            Assert.AreEqual(1, animator.GetInteger(Direction));
         }
 
         [Test]

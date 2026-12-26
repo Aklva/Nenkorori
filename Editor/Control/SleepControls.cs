@@ -21,14 +21,15 @@ namespace Solris.SleepPose
         const float Valid = .001f;
 
         internal static void Build(AnimatorController controller, Animator avatar, SleepPoseSettings settings,
-            PoseSample[,] samples, Quaternion neutralFace, AnimationClip[,] originalHeads)
+            PoseSample[,] samples, Quaternion neutralFace, AnimationClip[,] originalHeads, AnimationClip[] backReferences)
         {
             var sensors = new SleepSensors(avatar.transform, avatar.GetBoneTransform(HumanBodyBones.Head),
                 avatar.GetBoneTransform(HumanBodyBones.Hips), settings, neutralFace);
-            Build(controller, sensors, settings, samples, originalHeads);
+            var fx = Build(controller, sensors, settings, samples, originalHeads);
+            RaisedBack(fx, settings, samples, sensors.InstallBackConstraints(avatar), backReferences);
         }
 
-        internal static void Build(AnimatorController controller, SleepSensors sensors, SleepPoseSettings settings,
+        internal static AnimatorController Build(AnimatorController controller, SleepSensors sensors, SleepPoseSettings settings,
             PoseSample[,] samples, AnimationClip[,] originalHeads = null)
         {
             var fx = new AnimatorController { name = "SleepPose Sensors" };
@@ -71,6 +72,7 @@ namespace Solris.SleepPose
             Turn(fx, settings);
             if (settings.autoCorrection) Correction(fx, settings);
             TrackingLayers(controller, settings.autoCorrection, originalHeads);
+            return fx;
         }
 
         static AnimatorStateMachine Layer(AnimatorController controller, string name, AvatarMask mask = null)
@@ -182,6 +184,39 @@ namespace Solris.SleepPose
                 When(machine.AddAnyStateTransition(state), Check(Local, If), Check(Enabled, If),
                     Check(FootLock, If), Check(AnchorDirection, AnimatorConditionMode.Equals, anchor),
                     Check(Preset, AnimatorConditionMode.Equals, p), Check(Direction, AnimatorConditionMode.Equals, d));
+            }
+        }
+
+        static void RaisedBack(AnimatorController fx, SleepPoseSettings settings, PoseSample[,] samples,
+            AnimationClip release, AnimationClip[] references)
+        {
+            var machine = Layer(fx, "Raised back");
+            var off = machine.AddState("Off");
+            off.motion = release;
+            When(machine.AddAnyStateTransition(off), Check(Enabled, IfNot));
+            When(machine.AddAnyStateTransition(off), Check(FootLock, If));
+            When(machine.AddAnyStateTransition(off), Check(Direction, NotEqual, 0));
+            When(machine.AddAnyStateTransition(off), Check("AFK", If));
+
+            for (int p = 0; p < references.Length; p++)
+            {
+                var wait = machine.AddState("Settle " + p);
+                wait.motion = release;
+                var hold = machine.AddState("Aligned " + p);
+                hold.motion = references[p];
+                // FreeHeight drives the head before the slot's vertical adjustment.
+                // Allow a few centimetres of motion around the resting height.
+                float rest = samples[p, 0].head.y - settings.presets[p].poses[0].position.y;
+                float Raised(float metres) => (rest + metres - MinHeight) / (MaxHeight - MinHeight);
+                Go(off, wait, Check(Enabled, If), Check(FootLock, IfNot), Check(Direction, AnimatorConditionMode.Equals, 0),
+                    Check("AFK", IfNot), Check(Preset, AnimatorConditionMode.Equals, p), Check(FreeHeight, Greater, Raised(.05f)));
+                foreach (var state in new[] { wait, hold })
+                {
+                    Go(state, off, Check(Preset, NotEqual, p));
+                    Go(state, off, Check(FreeHeight, Less, Raised(.02f)));
+                }
+                // Applying the destination rotations during a roll would defeat the Base blend.
+                After(fx, wait, hold, settings.blendTime);
             }
         }
 

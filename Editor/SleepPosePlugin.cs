@@ -51,6 +51,7 @@ namespace Solris.SleepPose
             var adjusted = KawaiiIntegration.AdjustedClips(systems);
             var samples = new PoseSample[settings.presets.Count, 4];
             var clips = new AnimationClip[settings.presets.Count, 4];
+            var backReferences = new AnimationClip[settings.presets.Count];
             var originalHeads = settings.alignHead && settings.autoCorrection
                 ? new AnimationClip[settings.presets.Count, 4] : null;
             // Keep editor behaviours inactive while the sampling copy is created.
@@ -81,6 +82,7 @@ namespace Solris.SleepPose
                     var clip = clips[i, d] = SleepMotion.Bake(probe, slot, source.clip, source.side,
                         settings.alignHead ? SleepMotion.HeadTarget(d, neutralFace) : null, originalHeads?[i, d]);
                     var sample = samples[i, d] = SleepMotion.Measure(probe, clip);
+                    if (d == 0) backReferences[i] = SleepSensors.BackReference(probe, i);
                     if (unit == 0) unit = SleepMotion.Unit(probe, clip, sample);
                     useX |= Mathf.Abs(sample.feet.x) > .001f;
                 }
@@ -93,7 +95,7 @@ namespace Solris.SleepPose
                     state.usePosingBreathing = KawaiiIntegration.ConfigureBreathing(settings.transform, systems);
                 // Position tolerances are specified in metres at the uploaded avatar scale.
                 settings.positionTolerance /= animator.transform.lossyScale.y;
-                SleepControls.Build(controller, animator, settings, samples, neutralFace, originalHeads);
+                SleepControls.Build(controller, animator, settings, samples, neutralFace, originalHeads, backReferences);
                 SleepMenu.Install(settings, controller, useX);
                 var merge = settings.gameObject.AddComponent<ModularAvatarMergeAnimator>();
                 merge.animator = controller;

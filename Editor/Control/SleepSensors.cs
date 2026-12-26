@@ -24,6 +24,12 @@ namespace Solris.SleepPose
         internal readonly Transform root;
         readonly Transform probes, headingSource, headingReference, expectedHead, expectedOffset;
         readonly Quaternion boneToFace;
+        const string RaisedBack = "Raised back";
+        static readonly HumanBodyBones[] BackBones =
+        {
+            HumanBodyBones.Hips, HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg,
+            HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest
+        };
 
         internal SleepSensors(Transform avatar, Transform head, Transform hips, SleepPoseSettings settings, Quaternion neutralFace)
         {
@@ -86,6 +92,44 @@ namespace Solris.SleepPose
             }
         }
 
+        // Take the rotations from the same retargeted pose as the head height.
+        // The references turn with the avatar, independently of the frozen bed axis.
+        internal static AnimationClip BackReference(Animator rig, int preset)
+        {
+            var clip = new AnimationClip { name = "SleepPose Raised back " + preset };
+            clip.SetCurve(RaisedBack, typeof(GameObject), "m_IsActive", AnimationCurve.Constant(0, 1, 1));
+            foreach (var bone in BackBones)
+            {
+                var joint = rig.GetBoneTransform(bone);
+                if (!joint) continue;
+                var rotation = Quaternion.Inverse(rig.transform.rotation) * joint.rotation;
+                for (int i = 0; i < 4; i++)
+                    clip.SetCurve(RaisedBack + "/" + bone, typeof(Transform), "m_LocalRotation." + "xyzw"[i],
+                        AnimationCurve.Constant(0, 1, rotation[i]));
+            }
+            return clip;
+        }
+
+        internal AnimationClip InstallBackConstraints(Animator avatar)
+        {
+            var targets = Child(root, RaisedBack);
+            targets.gameObject.SetActive(false);
+            foreach (var bone in BackBones)
+            {
+                var joint = avatar.GetBoneTransform(bone);
+                if (!joint) continue;
+                // Turning the pelvis alone would swing the legs a second time.
+                // Keep the thigh axes in avatar space and leave spine flexion free.
+                var source = Child(targets, bone.ToString());
+                var constraint = FollowRotation(joint, source, onSource: true);
+                constraint.AffectsRotationX = bone is HumanBodyBones.Hips
+                    or HumanBodyBones.LeftUpperLeg or HumanBodyBones.RightUpperLeg;
+            }
+            var release = new AnimationClip { name = "SleepPose Release back" };
+            release.SetCurve(RaisedBack, typeof(GameObject), "m_IsActive", AnimationCurve.Constant(0, 1, 0));
+            return release;
+        }
+
         // The corrected body axis is the zero heading even when a reset or
         // unlock occurs on the side or face down.
         internal AnimationClip BedAxis(int direction)
@@ -136,14 +180,16 @@ namespace Solris.SleepPose
             return child;
         }
 
-        static void FollowRotation(Transform target, Transform source)
+        static VRCRotationConstraint FollowRotation(Transform target, Transform source, bool onSource = false)
         {
-            var constraint = target.gameObject.AddComponent<VRCRotationConstraint>();
+            var constraint = (onSource ? source : target).gameObject.AddComponent<VRCRotationConstraint>();
+            if (onSource) constraint.TargetTransform = target;
             constraint.Sources.Add(new VRCConstraintSource(source, 1));
             constraint.AffectsRotationX = constraint.AffectsRotationY = constraint.AffectsRotationZ = true;
             constraint.RebakeOffsetsWhenUnfrozen = false;
             constraint.GlobalWeight = 1;
             constraint.Locked = constraint.IsActive = true;
+            return constraint;
         }
 
         static Transform Follow(Transform root, Transform bone)

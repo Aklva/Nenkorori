@@ -1,10 +1,13 @@
 using System.Linq;
+using nadena.dev.modular_avatar.core;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
+using VRC.Dynamics;
+using VRC.SDK3.Dynamics.Constraint.Components;
 using static Solris.SleepPose.SleepParameters;
 
 namespace Solris.SleepPose.Tests
@@ -19,6 +22,7 @@ namespace Solris.SleepPose.Tests
         readonly AnimationClip[,] clips = new AnimationClip[1, 4];
         readonly AnimationClip[,] originalHeads = new AnimationClip[1, 4];
         readonly PoseSample[,] samples = new PoseSample[1, 4];
+        AnimationClip backReference;
         Quaternion neutralFace;
         PlayableGraph graph;
         AnimatorController controller;
@@ -41,6 +45,7 @@ namespace Solris.SleepPose.Tests
                 clips[0, i] = SleepMotion.Bake(avatar, preset.poses[i],
                     headTarget: SleepMotion.HeadTarget(i, neutralFace), originalHead: originalHeads[0, i]);
                 samples[0, i] = SleepMotion.Measure(avatar, clips[0, i]);
+                if (i == 0) backReference = SleepSensors.BackReference(avatar, 0);
             }
         }
 
@@ -50,6 +55,7 @@ namespace Solris.SleepPose.Tests
             if (graph.IsValid()) graph.Destroy();
             foreach (var clip in clips) if (clip) Object.DestroyImmediate(clip);
             foreach (var clip in originalHeads) if (clip) Object.DestroyImmediate(clip);
+            if (backReference) Object.DestroyImmediate(backReference);
             if (controller) Object.DestroyImmediate(controller);
             if (preset) Object.DestroyImmediate(preset);
             if (root) Object.DestroyImmediate(root);
@@ -168,7 +174,7 @@ namespace Solris.SleepPose.Tests
             float unit = SleepMotion.Unit(avatar, clips[0, 0], samples[0, 0]);
             SleepBody.Build(controller, settings, clips, samples, unit, true);
             SleepRoll.Build(controller, avatar, clips, unit, settings.blendTime);
-            SleepControls.Build(controller, avatar, settings, samples, neutralFace, originalHeads);
+            SleepControls.Build(controller, avatar, settings, samples, neutralFace, originalHeads, new[] { backReference });
             SleepMenu.Install(settings, controller, true);
             graph = PlayableGraph.Create("Sleep Pose movement test");
             graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
@@ -185,6 +191,108 @@ namespace Solris.SleepPose.Tests
 
         Vector3 Position(HumanBodyBones bone) => root.transform.InverseTransformPoint(avatar.GetBoneTransform(bone).position);
         Vector3 Feet => (Position(HumanBodyBones.LeftFoot) + Position(HumanBodyBones.RightFoot)) * .5f;
+
+        Animator BackControls(bool vr)
+        {
+            var merge = root.GetComponentInChildren<ModularAvatarMergeAnimator>();
+            var fx = merge.gameObject.AddComponent<Animator>();
+            fx.runtimeAnimatorController = merge.animator;
+            fx.Rebind();
+            fx.SetInteger("VRMode", vr ? 1 : 0);
+            fx.SetInteger("TrackingType", vr ? 3 : 0);
+            fx.SetBool("IsLocal", true);
+            fx.SetBool(AutoRoll, vr);
+            fx.SetBool(Enabled, true);
+            return fx;
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RaisedBackKeepsHipsAndShouldersWithTheFeetThroughSmallReversals(bool vr)
+        {
+            settings.autoCorrection = vr;
+            Play();
+            var fx = BackControls(vr);
+            player.SetBool(Enabled, true);
+            player.SetFloat(FreeHeight, .65f);
+            fx.SetFloat(FreeHeight, .65f);
+            Step();
+            for (int i = 0; i < 20; i++) fx.Update(1f / 60);
+
+            var hips = avatar.GetBoneTransform(HumanBodyBones.Hips);
+            var thighs = new[] { HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg }
+                .Select(avatar.GetBoneTransform).ToArray();
+            var spine = avatar.GetBoneTransform(HumanBodyBones.Spine);
+            var chest = avatar.GetBoneTransform(HumanBodyBones.Chest);
+            var rest = Quaternion.Inverse(root.transform.rotation) * hips.rotation;
+            var joints = new[] { HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm,
+                HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot, HumanBodyBones.LeftToes, HumanBodyBones.RightToes,
+                HumanBodyBones.Head }.Where(b => avatar.GetBoneTransform(b)).ToArray();
+            var positions = joints.Select(Position).ToArray();
+            foreach (var c in fx.GetComponentsInChildren<VRCRotationConstraint>())
+                if (c.TargetTransform) c.SendMessage("Start");
+
+            foreach (float turn in new[] { .5f, 2f, -1f, -4f, 3f })
+            {
+                root.transform.Rotate(0, turn, 0);
+                graph.Evaluate(1f / 60);
+                fx.Update(1f / 60);
+                // Simulate IK advancing the hips and leaving the shoulders
+                // behind while both legs already have the correct heading.
+                var legAngles = thighs.Select(t => t.rotation).ToArray();
+                var back = spine.rotation;
+                hips.rotation = Quaternion.AngleAxis(turn, Vector3.up) * hips.rotation;
+                spine.rotation = Quaternion.AngleAxis(-.5f * turn, Vector3.up) * back;
+                if (chest) chest.rotation = Quaternion.AngleAxis(-.5f * turn, Vector3.up) * chest.rotation;
+                for (int i = 0; i < thighs.Length; i++) thighs[i].rotation = legAngles[i];
+                VRCDynamicsScheduler.UpdateConstraints(true);
+                VRCDynamicsScheduler.CompleteDynamicsFrame();
+                Assert.That(Quaternion.Angle(hips.rotation, root.transform.rotation * rest), Is.LessThan(.1f));
+                for (int i = 0; i < joints.Length; i++)
+                    Assert.That(Vector3.Distance(positions[i], Position(joints[i])), Is.LessThan(.002f), joints[i].ToString());
+            }
+        }
+
+        [Test]
+        public void BackConstraintsReleaseAtFloorLevelAndBeforeRollsAndFootLock()
+        {
+            Play();
+            var fx = BackControls(false);
+            var hips = avatar.GetBoneTransform(HumanBodyBones.Hips);
+            var control = fx.GetComponentsInChildren<VRCRotationConstraint>(true).Single(c => c.TargetTransform == hips);
+            bool ActiveAfter(int frames)
+            {
+                for (int i = 0; i < frames; i++) fx.Update(1f / 60);
+                return control.gameObject.activeInHierarchy;
+            }
+            void Lift(float metres) => fx.SetFloat(FreeHeight,
+                (samples[0, 0].head.y + metres - MinHeight) / (MaxHeight - MinHeight));
+            Lift(0);
+            Assert.IsFalse(ActiveAfter(25));
+            Lift(.2f);
+            Assert.IsTrue(ActiveAfter(25));
+            Lift(.035f);
+            Assert.IsTrue(ActiveAfter(2));
+            Lift(0);
+            Assert.IsFalse(ActiveAfter(1));
+            Lift(.2f);
+            Assert.IsTrue(ActiveAfter(25));
+            fx.SetInteger(Direction, 1);
+            Assert.IsFalse(ActiveAfter(1));
+            fx.SetInteger(Direction, 0);
+            Assert.IsFalse(ActiveAfter(8), "still blending");
+            Assert.IsTrue(ActiveAfter(16));
+            fx.SetBool(FootLock, true);
+            Assert.IsFalse(ActiveAfter(1));
+            fx.SetBool(FootLock, false);
+            Assert.IsTrue(ActiveAfter(25));
+            fx.SetBool("AFK", true);
+            Assert.IsFalse(ActiveAfter(1));
+            fx.SetBool("AFK", false);
+            Assert.IsTrue(ActiveAfter(25));
+            fx.SetBool(Enabled, false);
+            Assert.IsFalse(ActiveAfter(1));
+        }
 
         [Test]
         public void BodyAxisCancelsRootYawAcrossBothSidesAndProne()

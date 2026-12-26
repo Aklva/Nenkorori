@@ -132,7 +132,7 @@ namespace Solris.SleepPose
                 Field("rollAngle", "横向き・耳の傾き（°）");
                 Field("backAngle", "仰向け・顔の上向き（°）");
                 Field("proneAngle", "うつ伏せ・顔の下向き（°）");
-                EditorGUILayout.HelpBox("水平からの角度です。横向きが早いときは耳の角度を大きく、うつ伏せになりにくいときは顔の下向き角度を小さくします。", MessageType.Info);
+                EditorGUILayout.HelpBox("各角度は水平が0°です。脚固定オフではアバターの旋回と頭の傾きが一致すると寝返りします。開始時と脚固定中は頭の傾きだけで判定します。頭を起こすと旋回を待たず仰向けに戻ります。", MessageType.Info);
                 Field("rollDelay", "確定までの時間（秒）");
                 Field("blendTime", "遷移時間（秒）");
             }

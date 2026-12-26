@@ -16,6 +16,8 @@ namespace Solris.SleepPose
     {
         internal const string LiveHeight = "SleepPose/LiveHeight";
         const string Local = "IsLocal", NewPose = "SleepPose/NewPose", Rolling = "SleepPose/Rolling";
+        const string RollMode = "SleepPose/RollMode";
+        const int Inactive = 0, HeadOnly = 1, WithHeading = 2;
         const float Valid = .001f;
 
         internal static void Build(AnimatorController controller, Animator avatar, SleepPoseSettings settings,
@@ -61,10 +63,11 @@ namespace Solris.SleepPose
                 fx.AddParameter(sensor.parameter, AnimatorControllerParameterType.Float);
             Selection(fx, SelectPreset, settings.presets.Count);
             Selection(fx, SelectDirection, 4);
-            LockDirection(fx);
+            LockDirection(fx, sensors);
             References(fx, sensors, samples, settings.autoCorrection);
             Heights(fx, samples, settings);
             AnchorPosition(fx, samples);
+            Heading(fx, sensors, settings);
             Turn(fx, settings);
             if (settings.autoCorrection) Correction(fx, settings);
             TrackingLayers(controller, settings.autoCorrection);
@@ -99,12 +102,13 @@ namespace Solris.SleepPose
             var transition = Go(from, to);
             transition.hasExitTime = true;
             transition.exitTime = 1;
+            from.speed = 1f / Mathf.Max(.01f, seconds);
+            if (from.motion != null) return; // Existing one-second constant clip.
             var clock = "SleepPose/Clock/" + from.name;
             controller.AddParameter(clock, AnimatorControllerParameterType.Float);
             var clip = new AnimationClip { name = from.name };
             clip.SetCurve("", typeof(Animator), clock, AnimationCurve.Linear(0, 0, 1, 1));
             from.motion = clip;
-            from.speed = 1f / Mathf.Max(.01f, seconds);
         }
 
         static Parameter Set(string key, float value) => new() { name = key, type = Change.Set, value = value };
@@ -133,7 +137,7 @@ namespace Solris.SleepPose
             }
         }
 
-        static void LockDirection(AnimatorController fx)
+        static void LockDirection(AnimatorController fx, SleepSensors sensors)
         {
             var machine = Layer(fx, "Lock direction");
             var off = machine.AddState("Off");
@@ -144,6 +148,7 @@ namespace Solris.SleepPose
             for (int d = 0; d < 4; d++)
             {
                 var free = machine.AddState($"Free {d}");
+                free.motion = sensors.BedAxis(d);
                 Drive(free, Set(AnchorDirection, d));
                 When(machine.AddAnyStateTransition(free), Check(Local, If), Check(Enabled, If),
                     Check(FootLock, IfNot), Check(Direction, AnimatorConditionMode.Equals, d));
@@ -248,33 +253,130 @@ namespace Solris.SleepPose
             }
         }
 
+        // Root yaw is the inverse of the pose's quarter-turn compensation.
+        // The disjoint +/-30 degree sectors leave diagonal turns undecided.
+        static AnimatorCondition Facing(int direction)
+        {
+            float limit = Mathf.Cos(30 * Mathf.Deg2Rad) / SleepSensors.DirectionSpan;
+            bool positive = direction == 0 || direction == 3;
+            return Check(direction % 2 == 0 ? SleepSensors.RootZ : SleepSensors.RootX,
+                positive ? Greater : Less, positive ? .5f + limit : .5f - limit);
+        }
+
+        static AnimatorCondition Opposite(AnimatorCondition bound) =>
+            Check(bound.parameter, bound.mode == Greater ? Less : Greater, bound.threshold);
+
+        static void Heading(AnimatorController fx, SleepSensors sensors, SleepPoseSettings settings)
+        {
+            fx.AddParameter(RollMode, AnimatorControllerParameterType.Int);
+            fx.AddParameter("AFK", AnimatorControllerParameterType.Bool);
+            fx.AddParameter("VRMode", AnimatorControllerParameterType.Int);
+            fx.AddParameter("TrackingType", AnimatorControllerParameterType.Int);
+            var machine = Layer(fx, "Heading");
+            var follow = sensors.Heading(false);
+            var freeze = sensors.Heading(true);
+            AnimatorState State(string name, int mode)
+            {
+                var state = machine.AddState(name);
+                state.motion = mode == WithHeading ? freeze : follow;
+                Drive(state, Set(RollMode, mode));
+                return state;
+            }
+
+            var off = State("Off", Inactive);
+            var start = State("Initial pose", HeadOnly);
+            var locked = State("Foot lock", HeadOnly);
+            var lost = State("Tracking lost", Inactive);
+            var align = State("Align to bed", Inactive);
+            var watch = State("Watch heading", WithHeading);
+            var diagonal = State("Between headings", WithHeading);
+            var mismatch = State("Unconfirmed turn", WithHeading);
+            var active = new[] { Local, Enabled, AutoRoll };
+            foreach (var key in active)
+                When(machine.AddAnyStateTransition(off), Check(key, IfNot));
+            var enabled = active.Select(key => Check(key, If)).ToArray();
+            When(machine.AddAnyStateTransition(lost), enabled.Append(Check("AFK", If)).ToArray());
+            When(machine.AddAnyStateTransition(lost), enabled.Append(Check("VRMode", AnimatorConditionMode.Equals, 1))
+                .Append(Check("TrackingType", Less, 3)).ToArray());
+
+            // Only a deliberate start may choose an initial pose by head alone.
+            // On reset or unlock, retain the pose and reacquire its world axis.
+            var head = new[] { SleepSensors.Face, SleepSensors.Ear, SleepSensors.Crown };
+            var inputs = head.Concat(new[] { SleepSensors.RootX, SleepSensors.RootZ }).ToArray();
+            foreach (var state in new[] { off, lost })
+            foreach (var tracking in new[] { Check("VRMode", AnimatorConditionMode.Equals, 0), Check("TrackingType", Greater, 2) })
+            {
+                var ready = enabled.Append(Check("AFK", IfNot)).Append(tracking);
+                Go(state, locked, ready.Append(Check(FootLock, If))
+                    .Concat(head.Select(key => Check(key, Greater, Valid))).ToArray());
+                Go(state, state == off ? start : align, ready.Append(Check(FootLock, IfNot))
+                    .Concat(inputs.Select(key => Check(key, Greater, Valid))).ToArray());
+            }
+            Go(locked, lost, Check(FootLock, IfNot));
+            foreach (var key in head) Go(locked, lost, Check(key, Less, Valid));
+            foreach (var state in new[] { start, align, watch, diagonal, mismatch })
+            {
+                Go(state, locked, Check(FootLock, If));
+                foreach (var key in inputs) Go(state, lost, Check(key, Less, Valid));
+            }
+            After(fx, start, align, settings.rollDelay + .12f);
+            After(fx, align, watch, .1f);
+
+            // Snap turns, changes of bed direction and recentering move the
+            // reference instead of changing pose. Never interrupt a valid dwell.
+            // Allow a slow roll to cross the diagonal before timing a mismatch.
+            var between = Enumerable.Range(0, 4).Select(d => Opposite(Facing(d))).ToArray();
+            Go(watch, diagonal, between);
+            Go(mismatch, diagonal, between);
+            Go(mismatch, watch, Check(Rolling, If));
+            for (int d = 0; d < 4; d++)
+            {
+                Go(diagonal, watch, Facing(d));
+                Go(watch, mismatch, Check(Direction, NotEqual, d), Facing(d), Check(Rolling, IfNot));
+                Go(mismatch, watch, Check(Direction, AnimatorConditionMode.Equals, d), Facing(d));
+            }
+            After(fx, diagonal, align, 1.2f);
+            After(fx, mismatch, align, .35f);
+        }
+
         static void Turn(AnimatorController fx, SleepPoseSettings settings)
         {
             var machine = Layer(fx, "Roll");
             var idle = machine.AddState("Observe");
             Drive(idle, Set(Rolling, 0));
-            foreach (string key in new[] { Enabled, AutoRoll })
+            foreach (string key in new[] { Local, Enabled, AutoRoll })
                 When(machine.AddAnyStateTransition(idle), Check(key, IfNot));
             When(machine.AddAnyStateTransition(idle), Check(Correcting, If));
-            void Detect(int d, string label, params AnimatorCondition[] bounds)
+            When(machine.AddAnyStateTransition(idle), Check(RollMode, AnimatorConditionMode.Equals, Inactive));
+            void Detect(int d, string label, bool requireHeading, params AnimatorCondition[] bounds)
             {
-                var candidate = machine.AddState("Turning " + label);
                 var commit = machine.AddState("Turned " + label);
-                Drive(candidate, Set(Rolling, 1));
                 Drive(commit, Set(Direction, d));
-                var enter = Go(idle, candidate, Check(Local, If), Check(Enabled, If), Check(AutoRoll, If),
-                    Check(Correcting, IfNot), Check(Direction, NotEqual, d));
-                // Every bound must hold throughout the dwell time.
-                foreach (var bound in bounds)
-                {
-                    // Unity only has strict comparisons. Include the configured
-                    // angle even when its sensor projection is rounded to float.
-                    var limit = bound.threshold + (bound.mode == Greater ? -1e-6f : 1e-6f);
-                    enter.AddCondition(bound.mode, limit, bound.parameter);
-                    Go(candidate, idle, Check(bound.parameter, bound.mode == Greater ? Less : Greater, limit));
-                }
-                After(fx, candidate, commit, settings.rollDelay);
                 Go(commit, idle, Check(Rolling, If));
+                foreach (int mode in new[] { HeadOnly, WithHeading })
+                {
+                    var candidate = machine.AddState($"Turning {label} {mode}");
+                    Drive(candidate, Set(Rolling, 1));
+                    var enter = Go(idle, candidate, Check(Correcting, IfNot), Check(RollMode, AnimatorConditionMode.Equals, mode),
+                        Check(Direction, NotEqual, d));
+                    Go(candidate, idle, Check(RollMode, NotEqual, mode));
+                    // Raising the head always returns to the back.
+                    var checks = bounds.AsEnumerable();
+                    if (mode == WithHeading && requireHeading)
+                    {
+                        var facing = Facing(d);
+                        checks = checks.Append(facing);
+                        if (facing.mode == Less) checks = checks.Append(Check(facing.parameter, Greater, Valid));
+                    }
+                    foreach (var bound in checks)
+                    {
+                        // Unity's comparisons are strict. Include rounded boundary samples.
+                        var limit = bound.threshold + (bound.mode == Greater ? -1e-6f : 1e-6f);
+                        enter.AddCondition(bound.mode, limit, bound.parameter);
+                        Go(candidate, idle, Opposite(Check(bound.parameter, bound.mode, limit)));
+                    }
+                    After(fx, candidate, commit, settings.rollDelay);
+                }
             }
 
             // A shallow downward gaze can also have an upright crown. Leave a
@@ -284,13 +386,13 @@ namespace Solris.SleepPose
             float release = Mathf.Max(2, settings.proneAngle - 5);
             float sideRelease = settings.rollAngle - 5;
             // The crown is within 40 degrees of vertical.
-            Detect(0, "upright", Check(SleepSensors.Crown, Greater, Projection(90 - 40)),
+            Detect(0, "upright", false, Check(SleepSensors.Crown, Greater, Projection(90 - 40)),
                 Check(SleepSensors.Face, Greater, Projection(-release)));
-            Detect(0, "back", Check(SleepSensors.Face, Greater, Projection(settings.backAngle)));
-            Detect(1, "left", Check(SleepSensors.Ear, Greater, Projection(settings.rollAngle)));
-            Detect(3, "right", Check(SleepSensors.Ear, Greater, Valid),
+            Detect(0, "back", true, Check(SleepSensors.Face, Greater, Projection(settings.backAngle)));
+            Detect(1, "left", true, Check(SleepSensors.Ear, Greater, Projection(settings.rollAngle)));
+            Detect(3, "right", true, Check(SleepSensors.Ear, Greater, Valid),
                 Check(SleepSensors.Ear, Less, Projection(-settings.rollAngle)));
-            Detect(2, "prone", Check(SleepSensors.Face, Greater, Valid),
+            Detect(2, "prone", true, Check(SleepSensors.Face, Greater, Valid),
                 Check(SleepSensors.Face, Less, Projection(-settings.proneAngle)),
                 Check(SleepSensors.Ear, Greater, Projection(-sideRelease)),
                 Check(SleepSensors.Ear, Less, Projection(sideRelease)));

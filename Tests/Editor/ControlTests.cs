@@ -61,7 +61,8 @@ namespace Solris.SleepPose.Tests
             animator.SetBool(Enabled, true);
             foreach (var receiver in sensors.root.GetComponentsInChildren<VRCContactReceiver>(true))
                 animator.SetFloat(receiver.parameter, .5f);
-            Tick(.2f);
+            SetYaw(0);
+            Tick(.5f);
         }
 
         [TearDown]
@@ -99,12 +100,29 @@ namespace Solris.SleepPose.Tests
             for (int i = 0; i < Mathf.RoundToInt(seconds * 60); i++) animator.Update(1f / 60);
         }
 
+        void SetYaw(float degrees)
+        {
+            var forward = Quaternion.AngleAxis(degrees, Vector3.up) * Vector3.forward;
+            animator.SetFloat(SleepSensors.RootX, .5f + forward.x / SleepSensors.DirectionSpan);
+            animator.SetFloat(SleepSensors.RootZ, .5f + forward.z / SleepSensors.DirectionSpan);
+        }
+
+        VRCRotationConstraint Heading => sensors.root.GetComponentsInChildren<VRCRotationConstraint>()
+            .Single(c => c.name == "Heading reference");
+
         // Use the SDK's projection of each sphere against its generated box.
-        void SampleHead(Vector3 offset, Vector3 angles)
+        void SampleHead(Vector3 offset, Vector3 angles, float yaw = 0)
         {
             sensors.root.GetComponentsInChildren<VRCPositionConstraint>().Single(c =>
                 c.name == "Head position").transform.localPosition = new Vector3(0, .1f, -.4f) + offset;
-            sensors.root.GetComponentInChildren<VRCRotationConstraint>().transform.localRotation = Quaternion.Euler(angles);
+            sensors.root.GetComponentsInChildren<VRCRotationConstraint>().Single(c =>
+                c.name == "Head rotation").transform.localRotation = Quaternion.Euler(angles);
+            Heading.transform.localRotation = Quaternion.AngleAxis(-yaw, Vector3.up);
+            ReadContacts();
+        }
+
+        void ReadContacts()
+        {
             var previous = ContactManager.Inst;
             var manager = settings.gameObject.AddComponent<ContactManager>();
             ContactManager.Inst = manager;
@@ -131,6 +149,178 @@ namespace Solris.SleepPose.Tests
                 manager.Dispose();
                 ContactManager.Inst = previous;
             }
+        }
+
+        [TestCase(.94f, -90, 1)]
+        [TestCase(.06f, 90, 3)]
+        [TestCase(.5f, 180, 2)]
+        public void OnlyMatchingRootAndHeadCanCompleteAFreeRoll(float ear, float yaw, int direction)
+        {
+            animator.SetFloat(SleepSensors.Ear, ear);
+            if (direction == 2) animator.SetFloat(SleepSensors.Face, .34f);
+            Tick(.6f);
+            Assert.AreEqual(0, animator.GetInteger(Direction), "head alone");
+            SetYaw(direction == 2 ? 90 : -yaw);
+            Tick(.12f);
+            Assert.AreEqual(0, animator.GetInteger(Direction), "wrong heading");
+            SetYaw(yaw);
+            Tick(.033f);
+            SetYaw(0);
+            Tick(.3f);
+            Assert.AreEqual(0, animator.GetInteger(Direction), "brief coincidence");
+            SetYaw(yaw);
+            Tick(.15f);
+            Assert.AreEqual(direction, animator.GetInteger(Direction));
+        }
+
+        [TestCase(1)]
+        [TestCase(-1)]
+        public void SlowRollCanPassThroughDiagonalWithoutRebasing(int sign)
+        {
+            for (int frame = 0; frame <= 120; frame++)
+            {
+                float angle = sign * 90f * frame / 120;
+                animator.SetFloat(SleepSensors.Face, .5f + Mathf.Cos(angle * Mathf.Deg2Rad) / SleepSensors.DirectionSpan);
+                animator.SetFloat(SleepSensors.Ear, .5f + Mathf.Sin(angle * Mathf.Deg2Rad) / SleepSensors.DirectionSpan);
+                SetYaw(-angle);
+                Tick(1f / 60);
+                Assert.IsTrue(Heading.FreezeToWorld, "reference changed at " + angle);
+                if (Mathf.Abs(angle) < 60) Assert.AreEqual(0, animator.GetInteger(Direction));
+            }
+            Assert.AreEqual(sign == 1 ? 1 : 3, animator.GetInteger(Direction));
+        }
+
+        [TestCase(0, 45)]
+        [TestCase(0, 90)]
+        [TestCase(0, 180)]
+        [TestCase(1, -90)]
+        [TestCase(2, 90)]
+        [TestCase(3, 90)]
+        public void UnrelatedTurnRebasesAtTheCurrentPose(int direction, float change)
+        {
+            animator.SetInteger(Direction, direction);
+            SetYaw(-90 * direction);
+            Tick(.1f);
+            Assert.IsTrue(Heading.FreezeToWorld);
+            SetYaw(-90 * direction + change);
+            Tick(change == 45 ? 1.25f : .4f);
+            Assert.IsFalse(Heading.FreezeToWorld);
+            Assert.AreEqual(direction, animator.GetInteger(Direction));
+            Assert.That(Quaternion.Angle(Heading.Sources[0].SourceTransform.localRotation, SleepBody.Yaw(direction)),
+                Is.LessThan(.1f));
+            SetYaw(-90 * direction);
+            Tick(.3f);
+            Assert.IsTrue(Heading.FreezeToWorld);
+            animator.SetFloat(SleepSensors.Ear, direction == 3 ? .94f : .06f);
+            Tick(.4f);
+            Assert.AreEqual(direction, animator.GetInteger(Direction), "discard old snap");
+            SetYaw(direction == 3 ? -90 : 90);
+            Tick(.2f);
+            Assert.AreEqual(direction == 3 ? 1 : 3, animator.GetInteger(Direction), "next real turn");
+        }
+
+        [TestCase("AFK")]
+        [TestCase("TrackingType")]
+        [TestCase(SleepSensors.RootX)]
+        [TestCase(SleepSensors.RootZ)]
+        [TestCase(SleepSensors.Face)]
+        public void TrackingLossCancelsDwellAndDoesNotReselectPose(string signal)
+        {
+            animator.SetInteger("VRMode", 1);
+            animator.SetInteger("TrackingType", 3);
+            SetYaw(-90);
+            animator.SetFloat(SleepSensors.Ear, .94f);
+            Tick(.033f);
+            if (signal == "AFK") animator.SetBool("AFK", true);
+            else if (signal == "TrackingType") animator.SetInteger("TrackingType", 1);
+            else animator.SetFloat(signal, 0);
+            Tick(.5f);
+            Assert.IsFalse(Heading.FreezeToWorld);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
+            animator.SetInteger("TrackingType", 3);
+            animator.SetBool("AFK", false);
+            animator.SetFloat(SleepSensors.Face, .5f);
+            SetYaw(0);
+            Tick(.4f);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
+            Assert.IsTrue(Heading.FreezeToWorld);
+        }
+
+        static void SolveConstraints()
+        {
+            VRCDynamicsScheduler.UpdateConstraints(true);
+            VRCDynamicsScheduler.CompleteDynamicsFrame();
+        }
+
+        [Test]
+        public void SnapWhileLyingOnTheSideMovesOnlyTheReference()
+        {
+            Heading.SendMessage("Start");
+            animator.SetBool(Enabled, false);
+            Tick(.1f);
+            animator.SetFloat(SleepSensors.Ear, .94f);
+            animator.SetBool(Enabled, true);
+            Tick(.22f);
+            SolveConstraints();
+            Tick(.2f);
+            SolveConstraints();
+            Assert.AreEqual(1, animator.GetInteger(Direction));
+            Assert.That(Quaternion.Angle(Heading.transform.rotation, SleepBody.Yaw(1)), Is.LessThan(.1f));
+            settings.transform.rotation = SleepBody.Yaw(1);
+            SolveConstraints();
+            var head = sensors.root.GetComponentsInChildren<VRCRotationConstraint>().Single(c => c.name == "Head rotation");
+            head.transform.localRotation = Quaternion.Euler(0, 0, 90);
+            ReadContacts();
+            Assert.That(animator.GetFloat(SleepSensors.RootZ), Is.GreaterThan(.9f));
+            bool realigned = false;
+            for (int frame = 0; frame < 36; frame++)
+            {
+                Tick(1f / 60);
+                SolveConstraints();
+                Assert.AreEqual(1, animator.GetInteger(Direction));
+                if (!Heading.FreezeToWorld) realigned = true;
+            }
+            Assert.IsTrue(realigned, "Snap should release the reference");
+            Assert.IsTrue(Heading.FreezeToWorld, "Reacquire the new reference");
+            Assert.That(Quaternion.Angle(Heading.Sources[0].SourceTransform.rotation, SleepBody.Yaw(2)), Is.LessThan(.1f));
+            Assert.That(Quaternion.Angle(Heading.transform.rotation, SleepBody.Yaw(2)), Is.LessThan(.1f),
+                $"World axis {Heading.transform.eulerAngles}, offset {Heading.RotationOffset}");
+        }
+
+        [TestCase(0, 1)]
+        [TestCase(1, 2)]
+        [TestCase(2, 3)]
+        [TestCase(3, 0)]
+        public void WorldReferenceAfterUnlockMeasuresTheNextTurn(int start, int next)
+        {
+            Heading.SendMessage("Start");
+            animator.SetInteger(Direction, start);
+            animator.SetBool(FootLock, true);
+            Tick(.2f);
+            settings.transform.rotation = Quaternion.Euler(0, 37, 0);
+            SolveConstraints();
+            animator.SetBool(FootLock, false);
+            Tick(.06f);
+            SolveConstraints();
+            Tick(.2f);
+            SolveConstraints();
+            Assert.IsTrue(Heading.FreezeToWorld);
+            var baseline = settings.transform.rotation * SleepBody.Yaw(start);
+            settings.transform.SetPositionAndRotation(new Vector3(5, 1, 3), baseline * Quaternion.Inverse(SleepBody.Yaw(next)));
+            SolveConstraints();
+            Assert.That(Quaternion.Angle(Heading.transform.rotation, baseline), Is.LessThan(.1f));
+            Assert.That(Vector3.Distance(Heading.transform.position, settings.transform.position), Is.LessThan(.001f));
+            var head = sensors.root.GetComponentsInChildren<VRCRotationConstraint>().Single(c => c.name == "Head rotation");
+            head.transform.localRotation = next switch
+            {
+                0 => Quaternion.Euler(-90, 0, 0),
+                1 => Quaternion.Euler(0, 0, 90),
+                2 => Quaternion.Euler(20, 0, 0),
+                _ => Quaternion.Euler(0, 0, -90)
+            };
+            ReadContacts();
+            Tick(.25f);
+            Assert.AreEqual(next, animator.GetInteger(Direction));
         }
 
         [TestCase(29, 39, 29, false)]
@@ -164,7 +354,7 @@ namespace Solris.SleepPose.Tests
         public void ScaledContactsMeasureHeightAndDirection(float pitch, float roll, int expected)
         {
             settings.transform.localScale = Vector3.one * 1.1f;
-            SampleHead(.2f * Vector3.up, new Vector3(pitch, 0, roll));
+            SampleHead(.2f * Vector3.up, new Vector3(pitch, 0, roll), -90 * expected);
             Tick(.5f);
             Assert.AreEqual(expected, animator.GetInteger(Direction));
             Assert.That(animator.GetFloat(FreeHeight), Is.EqualTo(.4f).Within(.0001f));
@@ -193,7 +383,7 @@ namespace Solris.SleepPose.Tests
         public void SideEntryWaitsForTheEarToPassSixtyDegrees(float tilt, int expected)
         {
             var rotation = Quaternion.AngleAxis(tilt, Vector3.forward) * Quaternion.Euler(-90, 0, 0);
-            SampleHead(Vector3.zero, rotation.eulerAngles);
+            SampleHead(Vector3.zero, rotation.eulerAngles, -Mathf.Sign(tilt) * 90);
             Tick(.3f);
             Assert.AreEqual(expected, animator.GetInteger(Direction));
         }
@@ -206,7 +396,7 @@ namespace Solris.SleepPose.Tests
         [TestCase(20, -90, 3)]
         public void ShallowDownwardGazeSelectsProneUnlessOnEitherSide(float pitch, float roll, int expected)
         {
-            SampleHead(Vector3.zero, new Vector3(pitch, 0, roll));
+            SampleHead(Vector3.zero, new Vector3(pitch, 0, roll), roll == 0 ? 180 : -roll);
             Tick(.2f);
             for (int i = 0; i < 20; i++)
             {
@@ -228,6 +418,7 @@ namespace Solris.SleepPose.Tests
             animator.SetBool(FootLock, locked);
             LookDown(12);
             Assert.AreEqual(0, animator.GetInteger(Direction));
+            if (!locked) SetYaw(180);
             LookDown(20);
             Assert.AreEqual(2, animator.GetInteger(Direction));
             LookDown(12);
@@ -239,8 +430,10 @@ namespace Solris.SleepPose.Tests
         [Test]
         public void LostOrOverlappingSignalsCancelPendingProne()
         {
+            SetYaw(180);
             animator.SetFloat(SleepSensors.Face, .34f);
             Tick(.033f);
+            SetYaw(-90);
             animator.SetFloat(SleepSensors.Ear, .93f);
             for (int i = 0; i < 15; i++)
             {
@@ -262,11 +455,12 @@ namespace Solris.SleepPose.Tests
         [TestCase(-90, 3)]
         public void RollRespondsOnBothSidesAndReturnsToCenter(float roll, int direction)
         {
-            SampleHead(Vector3.zero, Vector3.forward * roll);
+            SampleHead(Vector3.zero, Vector3.forward * roll, -roll);
             Tick(.15f);
             Assert.AreEqual(direction, animator.GetInteger(Direction));
             animator.SetFloat(SleepSensors.Ear, .5f);
             animator.SetFloat(SleepSensors.Face, .95f);
+            SetYaw(0);
             Tick(.15f);
             Assert.AreEqual(0, animator.GetInteger(Direction));
             Assert.AreEqual(0, animator.GetInteger(AnchorDirection));
@@ -275,6 +469,7 @@ namespace Solris.SleepPose.Tests
         [Test]
         public void CorrectedDefaultsDoNotTriggerAnotherDirection()
         {
+            animator.SetBool(FootLock, true);
             const string robot = "Packages/com.vrchat.avatars/Samples/Dynamics/Robot Avatar/Tutorial_Robot_Avatar_Dynamics_Demo_v1.fbx";
             var root = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(robot));
             var presets = SleepPoseSetup.Defaults(SleepPoseSetup.Catalog(null)).ToList();
@@ -313,7 +508,7 @@ namespace Solris.SleepPose.Tests
         [Test]
         public void NewPresetChangesReachWithoutRecapturingHeightOrHeading()
         {
-            SampleHead(Vector3.zero, Vector3.forward * 90);
+            SampleHead(Vector3.zero, Vector3.forward * 90, -90);
             Tick(.25f);
             animator.SetBool(FootLock, true);
             Tick(.2f);
@@ -444,6 +639,7 @@ namespace Solris.SleepPose.Tests
         [Test]
         public void ManualButtonsPersistAfterReleaseAndCancelPendingTurns()
         {
+            SetYaw(-90);
             animator.SetFloat(SleepSensors.Ear, .93f);
             Tick(.033f);
             animator.SetInteger(SelectDirection, 4);
@@ -466,6 +662,7 @@ namespace Solris.SleepPose.Tests
         [Test]
         public void RollRejectsShortTiltsAndMissingSignals()
         {
+            SetYaw(-90);
             animator.SetFloat(SleepSensors.Ear, .93f);
             Tick(.033f);
             animator.SetFloat(SleepSensors.Ear, .5f);

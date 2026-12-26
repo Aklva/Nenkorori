@@ -12,6 +12,7 @@ namespace Solris.SleepPose
     {
         internal const string Face = "SleepPose/FaceUp", Ear = "SleepPose/RightEarUp";
         internal const string Crown = "SleepPose/CrownUp";
+        internal const string RootX = "SleepPose/RootX", RootZ = "SleepPose/RootZ";
         internal const string Pitch = "SleepPose/Pitch";
         internal static readonly string[] Position = { "SleepPose/X", "SleepPose/Y", "SleepPose/Z" };
         internal static readonly string[] Limits =
@@ -20,7 +21,7 @@ namespace Solris.SleepPose
         const float Radius = .001f, Arm = .12f;
         internal const float PositionSpan = 3, DirectionSpan = 2.2f;
         internal readonly Transform root;
-        readonly Transform probes, expectedHead, expectedOffset;
+        readonly Transform probes, headingSource, headingReference, expectedHead, expectedOffset;
         readonly Quaternion boneToFace;
 
         internal SleepSensors(Transform avatar, Transform head, Transform hips, SleepPoseSettings settings)
@@ -31,11 +32,7 @@ namespace Solris.SleepPose
             var center = Follow(probes, head);
             var rotation = Child(center, "Head rotation");
             rotation.rotation = head.rotation;
-            var constraint = rotation.gameObject.AddComponent<VRCRotationConstraint>();
-            constraint.Sources.Add(new VRCConstraintSource(head, 1));
-            constraint.AffectsRotationX = constraint.AffectsRotationY = constraint.AffectsRotationZ = true;
-            constraint.GlobalWeight = 1;
-            constraint.Locked = constraint.IsActive = true;
+            FollowRotation(rotation, head);
 
             // Neutral rig axes can differ from the positive Z facing direction.
             boneToFace = Quaternion.Inverse(head.rotation) * avatar.rotation;
@@ -50,6 +47,15 @@ namespace Solris.SleepPose
             Receiver(center, right, Ear, Vector3.up, Arm * DirectionSpan);
             var crown = Sender(face, Vector3.up * Arm);
             Receiver(center, crown, Crown, Vector3.up, Arm * DirectionSpan);
+
+            // Freeze just the reference rotation. Both ends translate with the
+            // avatar, so walking or recentering position cannot change the yaw.
+            headingSource = Child(probes, "Bed axis");
+            headingReference = Child(probes, "Heading reference");
+            FollowRotation(headingReference, headingSource);
+            var facing = Sender(probes, Vector3.forward * Arm);
+            Receiver(headingReference, facing, RootX, Vector3.right, Arm * DirectionSpan);
+            Receiver(headingReference, facing, RootZ, Vector3.forward, Arm * DirectionSpan);
             if (!settings.autoCorrection) return;
 
             expectedOffset = Child(Follow(probes, hips), "Expected offset");
@@ -78,6 +84,28 @@ namespace Solris.SleepPose
             }
         }
 
+        // The corrected body axis is the zero heading even when a reset or
+        // unlock occurs on the side or face down.
+        internal AnimationClip BedAxis(int direction)
+        {
+            var clip = new AnimationClip { name = "SleepPose bed axis " + direction };
+            var path = UnityEditor.AnimationUtility.CalculateTransformPath(headingSource, root);
+            var yaw = SleepBody.Yaw(direction);
+            for (int i = 0; i < 4; i++)
+                clip.SetCurve(path, typeof(Transform), "m_LocalRotation." + "xyzw"[i],
+                    AnimationCurve.Constant(0, 1, yaw[i]));
+            return clip;
+        }
+
+        internal AnimationClip Heading(bool frozen)
+        {
+            var clip = new AnimationClip { name = frozen ? "SleepPose hold heading" : "SleepPose align heading" };
+            var path = UnityEditor.AnimationUtility.CalculateTransformPath(headingReference, root);
+            clip.SetCurve(path, typeof(VRCRotationConstraint), nameof(VRCRotationConstraint.FreezeToWorld),
+                AnimationCurve.Constant(0, 1, frozen ? 1 : 0));
+            return clip;
+        }
+
         internal AnimationClip Reference(PoseSample sample, bool active, int anchor = 0)
         {
             var clip = new AnimationClip { name = active ? "SleepPose reference" : "SleepPose off" };
@@ -104,6 +132,16 @@ namespace Solris.SleepPose
             var child = new GameObject(name).transform;
             child.SetParent(parent, false);
             return child;
+        }
+
+        static void FollowRotation(Transform target, Transform source)
+        {
+            var constraint = target.gameObject.AddComponent<VRCRotationConstraint>();
+            constraint.Sources.Add(new VRCConstraintSource(source, 1));
+            constraint.AffectsRotationX = constraint.AffectsRotationY = constraint.AffectsRotationZ = true;
+            constraint.RebakeOffsetsWhenUnfrozen = false;
+            constraint.GlobalWeight = 1;
+            constraint.Locked = constraint.IsActive = true;
         }
 
         static Transform Follow(Transform root, Transform bone)

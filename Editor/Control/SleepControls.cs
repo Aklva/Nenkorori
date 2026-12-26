@@ -17,6 +17,9 @@ namespace Solris.SleepPose
         internal const string LiveHeight = "SleepPose/LiveHeight";
         const string Local = "IsLocal", NewPose = "SleepPose/NewPose", Rolling = "SleepPose/Rolling";
         const float Valid = .001f;
+        // Crown inside a 40 degree cone around vertical. This cannot overlap
+        // either side sector, even at the smallest configurable roll angle.
+        static readonly float Upright = .5f + Mathf.Cos(40 * Mathf.Deg2Rad) / SleepSensors.DirectionSpan;
 
         internal static void Build(AnimatorController controller, Animator avatar, SleepPoseSettings settings,
             PoseSample[,] samples)
@@ -46,6 +49,9 @@ namespace Solris.SleepPose
                 c.AddParameter(new AnimatorControllerParameter
                     { name = Preset, type = AnimatorControllerParameterType.Int, defaultInt = settings.initialPreset });
                 c.AddParameter(Direction, AnimatorControllerParameterType.Int);
+                c.AddParameter(HeadingX, AnimatorControllerParameterType.Float);
+                c.AddParameter(new AnimatorControllerParameter
+                    { name = HeadingZ, type = AnimatorControllerParameterType.Float, defaultFloat = 1 });
                 foreach (string name in new[] { FreeHeight, Height, AnchorX, AnchorZ })
                     c.AddParameter(new AnimatorControllerParameter
                     {
@@ -61,7 +67,9 @@ namespace Solris.SleepPose
             Selection(fx, SelectPreset, settings.presets.Count);
             Selection(fx, SelectDirection, 4);
             References(fx, sensors, samples, settings.autoCorrection);
+            Heading(fx);
             Heights(fx, samples, settings);
+            AnchorPosition(fx, samples);
             Turn(fx, settings);
             if (settings.autoCorrection) Correction(fx, settings);
             TrackingLayers(controller, settings.autoCorrection);
@@ -154,6 +162,44 @@ namespace Solris.SleepPose
             }
         }
 
+        static void Heading(AnimatorController fx)
+        {
+            var machine = Layer(fx, "Heading");
+            var idle = machine.AddState("Off");
+            var follow = machine.AddState("Sample axis");
+            var repeat = machine.AddState("Refresh axis");
+            var raised = machine.AddState("Upright");
+            var held = machine.AddState("Fixed axis");
+            When(machine.AddAnyStateTransition(idle), Check(Enabled, IfNot));
+
+            Parameter Axis(string target, string sensor) => new()
+            {
+                name = target, type = Change.Copy, source = sensor, convertRange = true,
+                sourceMin = .5f - 1 / SleepSensors.DirectionSpan, sourceMax = .5f + 1 / SleepSensors.DirectionSpan,
+                destMin = -1, destMax = 1
+            };
+            var upright = Check(SleepSensors.Crown, Greater, Upright);
+            var locked = Check(FootLock, If);
+            Go(idle, raised, Check(Local, If), Check(Enabled, If), upright);
+            Go(idle, follow, Check(Local, If), Check(Enabled, If),
+                Check(SleepSensors.AxisX, Greater, Valid), Check(SleepSensors.AxisZ, Greater, Valid));
+            foreach (var state in new[] { follow, repeat })
+            {
+                Drive(state, Axis(HeadingX, SleepSensors.AxisX), Axis(HeadingZ, SleepSensors.AxisZ));
+                Go(state, held, locked);
+                Go(state, raised, upright);
+                Go(state, idle, Check(SleepSensors.AxisX, Less, Valid));
+                Go(state, idle, Check(SleepSensors.AxisZ, Less, Valid));
+            }
+            After(fx, follow, repeat, 1f / 30);
+            After(fx, repeat, follow, 1f / 30);
+            Drive(raised, Set(HeadingX, 0), Set(HeadingZ, 1));
+            Go(raised, held, locked);
+            // Avoid toggling headings as the user hovers at the upright boundary.
+            Go(raised, idle, Check(SleepSensors.Crown, Less, .5f + Mathf.Cos(45 * Mathf.Deg2Rad) / SleepSensors.DirectionSpan));
+            Go(held, idle, Check(FootLock, IfNot));
+        }
+
         static void Heights(AnimatorController fx, PoseSample[,] samples, SleepPoseSettings settings)
         {
             var machine = Layer(fx, "Height");
@@ -172,7 +218,7 @@ namespace Solris.SleepPose
             Go(follow, idle, Check(LiveHeight, Less, Valid));
             Go(repeat, idle, Check(LiveHeight, Less, Valid));
 
-            // Capture the midpoint just once. Keep a separate free height so
+            // Capture the ankle height just once. Keep a separate free height so
             // blending between locked and free clips never changes its units.
             for (int p = 0; p < samples.GetLength(0); p++)
             for (int d = 0; d < 4; d++)
@@ -181,8 +227,7 @@ namespace Solris.SleepPose
                 var sample = samples[p, d];
                 float offset = (sample.feet.y - sample.head.y + settings.presets[p].poses[d].position.y)
                     / (MaxHeight - MinHeight);
-                Drive(capture, Sample(), Set(AnchorX, Mathf.Clamp(sample.feet.x / 2, -1, 1)),
-                    Set(AnchorZ, Mathf.Clamp(sample.feet.z / 2, -1, 1)), new Parameter
+                Drive(capture, Sample(), new Parameter
                     {
                         name = Height, type = Change.Copy, source = LiveHeight, convertRange = true,
                         sourceMin = -offset, sourceMax = 1 - offset, destMin = 0, destMax = 1
@@ -194,8 +239,33 @@ namespace Solris.SleepPose
                 Go(capture, follow, Check(FootLock, IfNot), valid);
                 Go(capture, idle, Check(FootLock, IfNot), Check(LiveHeight, Less, Valid));
             }
-            After(fx, follow, repeat, 1f / 15);
-            After(fx, repeat, follow, 1f / 15);
+            After(fx, follow, repeat, 1f / 30);
+            After(fx, repeat, follow, 1f / 30);
+        }
+
+        // Turning holds the ankle midpoint. Choosing a different preset
+        // deliberately changes the leg reach, without sampling head height.
+        static void AnchorPosition(AnimatorController fx, PoseSample[,] samples)
+        {
+            var machine = Layer(fx, "Foot position");
+            var idle = machine.AddState("Off");
+            When(machine.AddAnyStateTransition(idle), Check(Enabled, IfNot));
+            When(machine.AddAnyStateTransition(idle), Check(FootLock, IfNot));
+            for (int p = 0; p < samples.GetLength(0); ++p)
+            {
+                var held = machine.AddState($"Fixed {p}");
+                Go(held, idle, Check(Preset, NotEqual, p));
+                for (int d = 0; d < 4; ++d)
+                {
+                    var capture = machine.AddState($"Reach {p}-{d}");
+                    var feet = samples[p, d].feet;
+                    Drive(capture, Set(AnchorX, Mathf.Clamp(feet.x / 2, -1, 1)),
+                        Set(AnchorZ, Mathf.Clamp(feet.z / 2, -1, 1)));
+                    Go(idle, capture, Check(Local, If), Check(Enabled, If), Check(FootLock, If),
+                        Check(Preset, AnimatorConditionMode.Equals, p), Check(Direction, AnimatorConditionMode.Equals, d));
+                    Go(capture, held, Check(FootLock, If));
+                }
+            }
         }
 
         static void Turn(AnimatorController fx, SleepPoseSettings settings)
@@ -207,21 +277,25 @@ namespace Solris.SleepPose
                 When(machine.AddAnyStateTransition(idle), Check(key, IfNot));
             When(machine.AddAnyStateTransition(idle), Check(Correcting, If));
             float threshold = Mathf.Sin(settings.rollAngle * Mathf.Deg2Rad) / SleepSensors.DirectionSpan;
-            for (int d = 0; d < 4; d++)
+            void Detect(int d, string key, float boundary, bool positive)
             {
-                var key = d % 2 == 0 ? SleepSensors.Face : SleepSensors.Ear;
-                float boundary = d < 2 ? .5f + threshold : .5f - threshold;
-                var candidate = machine.AddState("Turning " + d);
-                var commit = machine.AddState("Turned " + d);
+                var label = key == SleepSensors.Crown ? "upright" : d.ToString();
+                var candidate = machine.AddState("Turning " + label);
+                var commit = machine.AddState("Turned " + label);
                 Drive(candidate, Set(Rolling, 1));
                 Drive(commit, Set(Direction, d));
                 Go(idle, candidate, Check(Local, If), Check(Enabled, If), Check(AutoRoll, If), Check(Correcting, IfNot),
-                    Check(Direction, NotEqual, d), Check(key, Greater, Valid), Check(key, d < 2 ? Greater : Less, boundary));
+                    Check(Direction, NotEqual, d), Check(key, Greater, Valid), Check(key, positive ? Greater : Less, boundary));
                 Go(candidate, idle, Check(key, Less, Valid));
-                Go(candidate, idle, Check(key, d < 2 ? Less : Greater, boundary));
+                Go(candidate, idle, Check(key, positive ? Less : Greater, boundary));
                 After(fx, candidate, commit, settings.rollDelay);
                 Go(commit, idle, Check(Rolling, If));
             }
+            Detect(0, SleepSensors.Crown, Upright, true);
+            Detect(0, SleepSensors.Face, .5f + threshold, true);
+            Detect(1, SleepSensors.Ear, .5f + threshold, true);
+            Detect(2, SleepSensors.Face, .5f - threshold, false);
+            Detect(3, SleepSensors.Ear, .5f - threshold, false);
         }
 
         static void Correction(AnimatorController fx, SleepPoseSettings settings)

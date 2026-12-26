@@ -46,9 +46,9 @@ MonoBehaviour:
   m_EditorClassIdentifier:
   presets: []
   initialPreset: 0
-  rollAngle: 50
-  rollDelay: 0.25
-  blendTime: 0.5
+  rollAngle: 48
+  rollDelay: 0.05
+  blendTime: 0.22
   autoCorrection: 1
   positionTolerance: {x: 0.12, y: 0.1, z: 0.12}
   angleTolerance: {x: 30, y: 40, z: 30}

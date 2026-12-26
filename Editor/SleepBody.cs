@@ -28,6 +28,10 @@ namespace Solris.SleepPose
                 transition.hasExitTime = false;
                 transition.hasFixedDuration = true;
                 transition.duration = settings.blendTime;
+                // A return to the back must be able to interrupt a remaining
+                // side blend. Back transitions are added before the side ones.
+                transition.interruptionSource = TransitionInterruptionSource.Destination;
+                transition.orderedInterruption = true;
                 transition.AddCondition(active ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0, Enabled);
                 return transition;
             }
@@ -43,8 +47,8 @@ namespace Solris.SleepPose
                 state.iKOnFeet = false;
                 state.writeDefaultValues = true;
                 var slot = settings.presets[preset].poses[direction];
-                state.motion = MotionFor(clips[preset, direction], samples[preset, direction], unit,
-                    locked, useX, slot.position.y);
+                state.motion = WithHeading(yaw => MotionFor(clips[preset, direction], samples[preset, direction],
+                    unit, locked, useX, slot.position.y, yaw));
                 var transition = Enter(state, true);
                 transition.AddCondition(AnimatorConditionMode.Equals, preset, Preset);
                 transition.AddCondition(AnimatorConditionMode.Equals, direction, Direction);
@@ -52,16 +56,38 @@ namespace Solris.SleepPose
             }
         }
 
+        // Project the head-to-feet axis onto the floor. Use the same rotation
+        // for the humanoid and the reference against which head drift is tested.
+        internal static BlendTree WithHeading(System.Func<Quaternion, Motion> motion)
+        {
+            var tree = new BlendTree
+            {
+                name = "SleepPose Heading", blendType = BlendTreeType.SimpleDirectional2D,
+                blendParameter = HeadingX, blendParameterY = HeadingZ
+            };
+            // Keep the difference between the linear RootT chord and the
+            // rotational arc below 2% of the distance to the pivot.
+            for (float angle = 0; angle < 360; angle += 22.5f)
+            {
+                var yaw = Quaternion.AngleAxis(angle, Vector3.up);
+                var axis = yaw * Vector3.forward;
+                var child = motion(yaw);
+                if (angle == 0) tree.AddChild(child, Vector2.zero);
+                tree.AddChild(child, new Vector2(axis.x, axis.z) * .5f);
+            }
+            return tree;
+        }
+
         // Both trees use the same muscle curves. Free height places the head at the
         // measured height. Locked coordinates refer to the midpoint between ankles.
-        internal static Motion MotionFor(AnimationClip pose, PoseSample sample, float unit, bool locked,
-            bool useX, float heightAdjustment)
+        static Motion MotionFor(AnimationClip pose, PoseSample sample, float unit, bool locked,
+            bool useX, float heightAdjustment, Quaternion heading)
         {
             AnimationClip At(Vector3 delta)
             {
                 var endpoint = Object.Instantiate(pose);
                 endpoint.name = pose.name + (locked ? " Fixed" : " Free");
-                SleepMotion.Translate(endpoint, delta / unit);
+                SleepMotion.Place(endpoint, delta / unit, heading);
                 return endpoint;
             }
             if (!locked)

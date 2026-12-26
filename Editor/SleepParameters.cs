@@ -18,6 +18,8 @@ namespace Solris.SleepPose
         public const string Direction = "SleepPose/Direction";
         public const string Correcting = "SleepPose/Correcting";
         public const string FreeHeight = "SleepPose/FreeHeight";
+        public const string HeadingX = "SleepPose/HeadingX";
+        public const string HeadingZ = "SleepPose/HeadingZ";
         public const string Height = "SleepPose/Height";
         public const string AnchorX = "SleepPose/AnchorX";
         public const string AnchorZ = "SleepPose/AnchorZ";

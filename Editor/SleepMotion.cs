@@ -48,8 +48,7 @@ namespace Solris.SleepPose
                     Write(result, property, value);
                 }
 
-                var q = new Quaternion(Read(source, "RootQ.x"), Read(source, "RootQ.y"),
-                    Read(source, "RootQ.z"), Read(source, "RootQ.w")).normalized;
+                var q = Rotation(source);
                 if (slot.mirror) q = new Quaternion(q.x, -q.y, -q.z, q.w);
                 WriteRotation(result, q);
                 Write(result, "RootT.x", 0);
@@ -77,19 +76,24 @@ namespace Solris.SleepPose
             }
         }
 
+        static Quaternion Rotation(AnimationClip clip) => new Quaternion(
+            Read(clip, "RootQ.x"), Read(clip, "RootQ.y"), Read(clip, "RootQ.z"), Read(clip, "RootQ.w")).normalized;
+
         static void WriteRotation(AnimationClip clip, Quaternion rotation)
         {
             for (int i = 0; i < 4; ++i) Write(clip, "RootQ." + "xyzw"[i], rotation[i]);
         }
 
-        internal static void Translate(AnimationClip clip, Vector3 offset)
+        internal static void Place(AnimationClip clip, Vector3 offset, Quaternion heading)
         {
+            var position = new Vector3(Read(clip, "RootT.x"), Read(clip, "RootT.y"), Read(clip, "RootT.z"));
+            position = heading * (position + offset);
+            if (heading != Quaternion.identity) WriteRotation(clip, heading * Rotation(clip));
             for (int i = 0; i < 3; ++i)
-            {
-                var key = "RootT." + "xyz"[i];
-                Write(clip, key, Read(clip, key) + offset[i]);
-            }
+                Write(clip, "RootT." + "xyz"[i], position[i]);
         }
+
+        static void Translate(AnimationClip clip, Vector3 offset) => Place(clip, offset, Quaternion.identity);
 
         // Measure retargeted metres per unit of RootT on this avatar.
         internal static float Unit(Animator avatar, AnimationClip clip, PoseSample baseline)

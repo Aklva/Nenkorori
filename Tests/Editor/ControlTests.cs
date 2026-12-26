@@ -38,13 +38,15 @@ namespace Solris.SleepPose.Tests
             settings.blendTime = settings.rollGrace = .1f;
             var preset = ScriptableObject.CreateInstance<SleepPreset>();
             settings.presets.Add(preset);
+            settings.presets.Add(ScriptableObject.CreateInstance<SleepPreset>());
             preset.poses[0].position.y = .02f;
-            var samples = new PoseSample[1, 4];
+            var samples = new PoseSample[2, 4];
+            for (int p = 0; p < 2; p++)
             for (int d = 0; d < 4; d++)
-                samples[0, d] = new PoseSample
+                samples[p, d] = new PoseSample
                 {
                     head = new Vector3(0, .3f, 0), hips = new Vector3(0, .2f, .4f),
-                    feet = new Vector3(0, .1f, .8f + .1f * d), headRotation = Quaternion.identity
+                    feet = new Vector3(0, .1f, .8f + .1f * d - .2f * p), headRotation = Quaternion.identity
                 };
             sensors = new SleepSensors(avatar.transform, Bone("Head"), Bone("Hip"), settings);
             controller = new AnimatorController();
@@ -65,7 +67,7 @@ namespace Solris.SleepPose.Tests
         public void Dispose()
         {
             VRC_AvatarParameterDriver.OnApplySettings -= Apply;
-            Object.DestroyImmediate(settings.presets[0]);
+            foreach (var preset in settings.presets) Object.DestroyImmediate(preset);
             Object.DestroyImmediate(settings.gameObject);
             Object.DestroyImmediate(controller);
             Object.DestroyImmediate(fx);
@@ -162,6 +164,66 @@ namespace Solris.SleepPose.Tests
             Tick(.5f);
             Assert.AreEqual(expected, animator.GetInteger(Direction));
             Assert.That(animator.GetFloat(FreeHeight), Is.EqualTo(.4f).Within(.0001f));
+            var axis = Quaternion.Euler(pitch, 0, roll) * Vector3.down;
+            Assert.That(animator.GetFloat(HeadingX), Is.EqualTo(axis.x).Within(.0001f));
+            Assert.That(animator.GetFloat(HeadingZ), Is.EqualTo(axis.z).Within(.0001f));
+        }
+
+        [TestCase(1, false)]
+        [TestCase(3, true)]
+        [TestCase(2, false)]
+        public void RaisedHeadSelectsBackInAutomaticMode(int direction, bool locked)
+        {
+            animator.SetBool(FootLock, locked);
+            animator.SetInteger(Direction, direction);
+            SampleHead(Vector3.zero, Vector3.zero);
+            Tick(.15f);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
+            Assert.That(animator.GetFloat(HeadingX), Is.EqualTo(0).Within(.001f));
+            if (!locked) Assert.That(animator.GetFloat(HeadingZ), Is.EqualTo(1).Within(.001f));
+        }
+
+        [TestCase(90, 1)]
+        [TestCase(-90, 3)]
+        public void RollRespondsOnBothSidesAndReturnsToCenter(float roll, int direction)
+        {
+            SampleHead(Vector3.zero, Vector3.forward * roll);
+            Tick(.15f);
+            Assert.AreEqual(direction, animator.GetInteger(Direction));
+            animator.SetFloat(SleepSensors.Ear, .5f);
+            animator.SetFloat(SleepSensors.Face, .95f);
+            animator.SetFloat(SleepSensors.AxisX, .5f);
+            animator.SetFloat(SleepSensors.AxisZ, .5f + 1 / SleepSensors.DirectionSpan);
+            Tick(.15f);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
+            Assert.That(animator.GetFloat(HeadingX), Is.EqualTo(0).Within(.001f));
+            Assert.That(animator.GetFloat(HeadingZ), Is.EqualTo(1).Within(.001f));
+        }
+
+        [Test]
+        public void NewPresetChangesReachWithoutRecapturingHeightOrHeading()
+        {
+            SampleHead(Vector3.zero, Vector3.forward * 90);
+            Tick(.25f);
+            animator.SetBool(FootLock, true);
+            Tick(.2f);
+            var height = animator.GetFloat(Height);
+            Assert.That(animator.GetFloat(AnchorZ), Is.EqualTo(.45f).Within(.001f));
+            animator.SetFloat(SleepControls.LiveHeight, .8f);
+            animator.SetFloat(SleepSensors.AxisX, .5f);
+            animator.SetFloat(SleepSensors.AxisZ, .95f);
+            animator.SetInteger(SelectPreset, 2);
+            Tick(.2f);
+            animator.SetInteger(SelectPreset, 0);
+            animator.SetFloat(SleepSensors.Ear, .5f);
+            animator.SetFloat(SleepSensors.Face, .95f);
+            Tick(.2f);
+            Assert.AreEqual(1, animator.GetInteger(Preset));
+            Assert.AreEqual(0, animator.GetInteger(Direction));
+            Assert.That(animator.GetFloat(AnchorZ), Is.EqualTo(.35f).Within(.001f));
+            Assert.AreEqual(height, animator.GetFloat(Height));
+            Assert.That(animator.GetFloat(HeadingX), Is.EqualTo(1).Within(.001f));
+            Assert.That(animator.GetFloat(HeadingZ), Is.EqualTo(0).Within(.001f));
         }
 
         [Test]
@@ -230,7 +292,7 @@ namespace Solris.SleepPose.Tests
         public void ManualButtonsPersistAfterReleaseAndCancelPendingTurns()
         {
             animator.SetFloat(SleepSensors.Ear, .93f);
-            Tick(.1f);
+            Tick(.033f);
             animator.SetInteger(SelectDirection, 4);
             Tick(.1f);
             animator.SetInteger(SelectDirection, 0);
@@ -252,7 +314,7 @@ namespace Solris.SleepPose.Tests
         public void RollRejectsShortTiltsAndMissingSignals()
         {
             animator.SetFloat(SleepSensors.Ear, .93f);
-            Tick(.12f);
+            Tick(.033f);
             animator.SetFloat(SleepSensors.Ear, .5f);
             Tick(.5f);
             Assert.AreEqual(0, animator.GetInteger(Direction));

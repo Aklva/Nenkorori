@@ -14,6 +14,7 @@ namespace Solris.SleepPose
         [Range(46, 80)] public float rollAngle = 60;
         [Range(46, 80)] public float backAngle = 48;
         [Range(5, 75)] public float proneAngle = 15;
+        [Range(25, 100)] public int turnConfirmationPercent = 50;
         [Min(0)] public float rollDelay = .05f;
         [Min(0)] public float blendTime = .22f;
 

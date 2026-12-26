@@ -254,10 +254,10 @@ namespace Solris.SleepPose
         }
 
         // Root yaw is the inverse of the pose's quarter-turn compensation.
-        // The disjoint +/-30 degree sectors leave diagonal turns undecided.
+        // Leave a ten-degree gap at each diagonal so adjacent poses cannot alternate.
         static AnimatorCondition Facing(int direction)
         {
-            float limit = Mathf.Cos(30 * Mathf.Deg2Rad) / SleepSensors.DirectionSpan;
+            float limit = Mathf.Cos(40 * Mathf.Deg2Rad) / SleepSensors.DirectionSpan;
             bool positive = direction == 0 || direction == 3;
             return Check(direction % 2 == 0 ? SleepSensors.RootZ : SleepSensors.RootX,
                 positive ? Greater : Less, positive ? .5f + limit : .5f - limit);
@@ -265,6 +265,11 @@ namespace Solris.SleepPose
 
         static AnimatorCondition Opposite(AnimatorCondition bound) =>
             Check(bound.parameter, bound.mode == Greater ? Less : Greater, bound.threshold);
+
+        // Keep this cone narrower than the 50 degrees needed to enter a
+        // lateral heading. A snap turns the crown by the same angle as the root.
+        static AnimatorCondition AlongBed() => Check(SleepSensors.CrownAlongBed, Greater,
+            .5f + Mathf.Cos(40 * Mathf.Deg2Rad) / SleepSensors.DirectionSpan);
 
         static void Heading(AnimatorController fx, SleepSensors sensors, SleepPoseSettings settings)
         {
@@ -325,8 +330,7 @@ namespace Solris.SleepPose
             // In three-point tracking the root can turn long before the ear
             // reaches its threshold. A roll keeps the crown pointing along
             // the bed. A snap turn rotates the crown and the root together.
-            var onAxis = Check(SleepSensors.CrownAlongBed, Greater,
-                .5f + Mathf.Cos(40 * Mathf.Deg2Rad) / SleepSensors.DirectionSpan);
+            var onAxis = AlongBed();
             var offAxis = Opposite(onAxis);
             var between = Enumerable.Range(0, 4).Select(d => Opposite(Facing(d))).ToArray();
             Go(watch, diagonal, between.Append(offAxis).ToArray());
@@ -344,6 +348,8 @@ namespace Solris.SleepPose
             After(fx, mismatch, align, .35f);
         }
 
+        internal static float ConfirmationAngle(float angle, int percent) => Mathf.Max(5, angle * percent / 100);
+
         static void Turn(AnimatorController fx, SleepPoseSettings settings)
         {
             var machine = Layer(fx, "Roll");
@@ -353,54 +359,71 @@ namespace Solris.SleepPose
                 When(machine.AddAnyStateTransition(idle), Check(key, IfNot));
             When(machine.AddAnyStateTransition(idle), Check(Correcting, If));
             When(machine.AddAnyStateTransition(idle), Check(RollMode, AnimatorConditionMode.Equals, Inactive));
-            void Detect(int d, string label, bool requireHeading, params AnimatorCondition[] bounds)
+            var commits = new AnimatorState[4];
+            for (int d = 0; d < commits.Length; d++)
             {
-                var commit = machine.AddState("Turned " + label);
-                Drive(commit, Set(Direction, d));
-                Go(commit, idle, Check(Rolling, If));
-                foreach (int mode in new[] { HeadOnly, WithHeading })
+                commits[d] = machine.AddState($"Turned {d}");
+                Drive(commits[d], Set(Direction, d));
+                Go(commits[d], idle, Check(Rolling, If));
+            }
+
+            void Detect(int mode, int d, string label, bool requireHeading, params AnimatorCondition[] bounds)
+            {
+                var candidate = machine.AddState($"Turning {label} {mode}");
+                Drive(candidate, Set(Rolling, 1));
+                var enter = Go(idle, candidate, Check(Correcting, IfNot), Check(RollMode, AnimatorConditionMode.Equals, mode),
+                    Check(Direction, NotEqual, d));
+                Go(candidate, idle, Check(RollMode, NotEqual, mode));
+                void Require(AnimatorCondition bound)
                 {
-                    var candidate = machine.AddState($"Turning {label} {mode}");
-                    Drive(candidate, Set(Rolling, 1));
-                    var enter = Go(idle, candidate, Check(Correcting, IfNot), Check(RollMode, AnimatorConditionMode.Equals, mode),
-                        Check(Direction, NotEqual, d));
-                    Go(candidate, idle, Check(RollMode, NotEqual, mode));
-                    // Raising the head always returns to the back.
-                    var checks = bounds.AsEnumerable();
-                    if (mode == WithHeading && requireHeading)
-                    {
-                        var facing = Facing(d);
-                        checks = checks.Append(facing);
-                        if (facing.mode == Less) checks = checks.Append(Check(facing.parameter, Greater, Valid));
-                    }
-                    foreach (var bound in checks)
-                    {
-                        // Unity's comparisons are strict. Include rounded boundary samples.
-                        var limit = bound.threshold + (bound.mode == Greater ? -1e-6f : 1e-6f);
-                        enter.AddCondition(bound.mode, limit, bound.parameter);
-                        Go(candidate, idle, Opposite(Check(bound.parameter, bound.mode, limit)));
-                    }
-                    After(fx, candidate, commit, settings.rollDelay);
+                    // Keep the same inclusive boundary throughout the dwell.
+                    bound.threshold += bound.mode == Greater ? -1e-6f : 1e-6f;
+                    enter.AddCondition(bound.mode, bound.threshold, bound.parameter);
+                    Go(candidate, idle, Opposite(bound));
                 }
+                if (mode == WithHeading && requireHeading)
+                {
+                    var facing = Facing(d);
+                    Require(facing);
+                    if (facing.mode == Less) Require(Check(facing.parameter, Greater, Valid));
+                }
+                foreach (var bound in bounds) Require(bound);
+                After(fx, candidate, commits[d], settings.rollDelay);
             }
 
             // A shallow downward gaze can also have an upright crown. Leave a
             // gap between entry and release so held poses cannot alternate.
             static float Projection(float degrees) =>
                 .5f + Mathf.Sin(degrees * Mathf.Deg2Rad) / SleepSensors.DirectionSpan;
-            float release = Mathf.Max(2, settings.proneAngle - 5);
+            float Confirm(float angle) => ConfirmationAngle(angle, settings.turnConfirmationPercent);
             float sideRelease = settings.rollAngle - 5;
-            // The crown is within 40 degrees of vertical.
-            Detect(0, "upright", false, Check(SleepSensors.Crown, Greater, Projection(90 - 40)),
-                Check(SleepSensors.Face, Greater, Projection(-release)));
-            Detect(0, "back", true, Check(SleepSensors.Face, Greater, Projection(settings.backAngle)));
-            Detect(1, "left", true, Check(SleepSensors.Ear, Greater, Projection(settings.rollAngle)));
-            Detect(3, "right", true, Check(SleepSensors.Ear, Greater, Valid),
-                Check(SleepSensors.Ear, Less, Projection(-settings.rollAngle)));
-            Detect(2, "prone", true, Check(SleepSensors.Face, Greater, Valid),
-                Check(SleepSensors.Face, Less, Projection(-settings.proneAngle)),
-                Check(SleepSensors.Ear, Greater, Projection(-sideRelease)),
-                Check(SleepSensors.Ear, Less, Projection(sideRelease)));
+            foreach (int mode in new[] { HeadOnly, WithHeading })
+            {
+                float prone = mode == WithHeading ? Confirm(settings.proneAngle) : settings.proneAngle;
+                float release = Mathf.Max(2, prone - 5);
+                Detect(mode, 0, "upright", false, Check(SleepSensors.Crown, Greater, Projection(50)),
+                    Check(SleepSensors.Face, Greater, Projection(-release)));
+                Detect(mode, 2, "prone", true, Check(SleepSensors.Face, Greater, Valid),
+                    Check(SleepSensors.Face, Less, Projection(-prone)),
+                    Check(SleepSensors.Ear, Greater, Projection(-sideRelease)),
+                    Check(SleepSensors.Ear, Less, Projection(sideRelease)));
+                Detect(mode, 0, "back", true, Check(SleepSensors.Face, Greater, Projection(settings.backAngle)));
+                Detect(mode, 1, "left", true, Check(SleepSensors.Ear, Greater, Projection(settings.rollAngle)));
+                Detect(mode, 3, "right", true, Check(SleepSensors.Ear, Greater, Valid),
+                    Check(SleepSensors.Ear, Less, Projection(-settings.rollAngle)));
+            }
+
+            // A snap rotates the crown away from the bed. Accept a lighter
+            // tilt only while lying along it, never while sitting up.
+            if (settings.turnConfirmationPercent == 100) return;
+            var alongBed = AlongBed();
+            var lying = Check(SleepSensors.Crown, Less, Projection(49));
+            Detect(WithHeading, 0, "shallow back", true, alongBed,
+                Check(SleepSensors.Face, Greater, Projection(Confirm(settings.backAngle))));
+            Detect(WithHeading, 1, "shallow left", true, alongBed, lying,
+                Check(SleepSensors.Ear, Greater, Projection(Confirm(settings.rollAngle))));
+            Detect(WithHeading, 3, "shallow right", true, alongBed, lying, Check(SleepSensors.Ear, Greater, Valid),
+                Check(SleepSensors.Ear, Less, Projection(-Confirm(settings.rollAngle))));
         }
 
         static void Correction(AnimatorController fx, SleepPoseSettings settings)

@@ -49,6 +49,7 @@ MonoBehaviour:
   rollAngle: 60
   backAngle: 48
   proneAngle: 15
+  turnConfirmationPercent: 50
   rollDelay: 0.05
   blendTime: 0.22
   autoCorrection: 1

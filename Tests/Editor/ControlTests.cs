@@ -175,6 +175,75 @@ namespace Solris.SleepPose.Tests
             Assert.AreEqual(direction, animator.GetInteger(Direction));
         }
 
+        [TestCase(60, 40, 24)]
+        [TestCase(48, 40, 19.2f)]
+        [TestCase(15, 25, 5)]
+        [TestCase(60, 100, 60)]
+        public void ConfirmationScalesTheConfiguredAngleWithAFiveDegreeFloor(float angle, int percent, float expected)
+        {
+            Assert.That(SleepControls.ConfirmationAngle(angle, percent), Is.EqualTo(expected).Within(.001f));
+        }
+
+        [TestCase(1)]
+        [TestCase(-1)]
+        public void FreeRollAcceptsPartialHeadTiltAndAnImperfectQuarterTurn(int sign)
+        {
+            void Hold(float tilt, float yaw, int expected)
+            {
+                var world = Quaternion.AngleAxis(sign * tilt, Vector3.forward) * Quaternion.Euler(-90, 0, 0);
+                var local = Quaternion.AngleAxis(sign * yaw, Vector3.up) * world;
+                SampleHead(Vector3.zero, local.eulerAngles, -sign * yaw);
+                Tick(.2f);
+                for (int i = 0; i < 36; i++)
+                {
+                    Assert.AreEqual(expected, animator.GetInteger(Direction), $"tilt={tilt}, yaw={yaw}, frame={i}");
+                    Tick(1f / 60);
+                }
+            }
+            int side = sign == 1 ? 1 : 3;
+            Hold(38, 0, 0);
+            Hold(38, 45, 0);
+            Hold(38, 55, side);
+            Hold(60, 35, 0);
+            Hold(32, 90, side);
+            Hold(63, 0, 0);
+        }
+
+        [TestCase(10, 145)]
+        [TestCase(8, -150)]
+        [TestCase(7.5f, 180)]
+        public void FreeProneNeedsOnlyASmallDownwardGazeAfterAHalfTurn(float down, float yaw)
+        {
+            SampleHead(Vector3.zero, new Vector3(down, 0, 0), yaw);
+            Tick(.2f);
+            for (int i = 0; i < 50; i++)
+            {
+                Assert.AreEqual(2, animator.GetInteger(Direction), "frame " + i);
+                Tick(1f / 60);
+            }
+            SampleHead(Vector3.zero, Vector3.zero, yaw);
+            Tick(.2f);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
+        }
+
+        [TestCase(60)]
+        [TestCase(-60)]
+        [TestCase(90)]
+        [TestCase(-90)]
+        public void TurningWithARaisedHeadOrSnappingWithATiltedHeadKeepsTheBack(float yaw)
+        {
+            var tilted = Quaternion.AngleAxis(-Mathf.Sign(yaw) * 38, Vector3.forward);
+            SampleHead(Vector3.zero, tilted.eulerAngles, yaw);
+            Tick(.12f);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
+            SampleHead(Vector3.zero, (tilted * Quaternion.Euler(-90, 0, 0)).eulerAngles, yaw);
+            for (int frame = 0; frame < 30; frame++)
+            {
+                Tick(1f / 60);
+                Assert.AreEqual(0, animator.GetInteger(Direction));
+            }
+        }
+
         [TestCase(1)]
         [TestCase(-1)]
         public void ThreePointRollKeepsTheTurnWhileTheHeadIsStillTilting(int sign)
@@ -197,7 +266,7 @@ namespace Solris.SleepPose.Tests
             }
             Tilt(0, 0, .3f);
             Tilt(10, 90, .6f);
-            Tilt(50, 90, .6f);
+            Tilt(25, 90, .6f);
             Assert.AreEqual(0, animator.GetInteger(Direction));
             Tilt(68, 90, .2f);
             Assert.AreEqual(sign == 1 ? 1 : 3, animator.GetInteger(Direction));
@@ -218,7 +287,7 @@ namespace Solris.SleepPose.Tests
                 SetYaw(-angle);
                 Tick(1f / 60);
                 Assert.IsTrue(Heading.FreezeToWorld, "reference changed at " + angle);
-                if (Mathf.Abs(angle) < 60) Assert.AreEqual(0, animator.GetInteger(Direction));
+                if (Mathf.Abs(angle) < 50) Assert.AreEqual(0, animator.GetInteger(Direction));
             }
             Assert.AreEqual(sign == 1 ? 1 : 3, animator.GetInteger(Direction));
         }
@@ -422,8 +491,9 @@ namespace Solris.SleepPose.Tests
         [TestCase(-60, 3)]
         [TestCase(61, 1)]
         [TestCase(-61, 3)]
-        public void SideEntryWaitsForTheEarToPassSixtyDegrees(float tilt, int expected)
+        public void LockedSideEntryWaitsForTheEarToPassSixtyDegrees(float tilt, int expected)
         {
+            animator.SetBool(FootLock, true);
             var rotation = Quaternion.AngleAxis(tilt, Vector3.forward) * Quaternion.Euler(-90, 0, 0);
             SampleHead(Vector3.zero, rotation.eulerAngles, -Mathf.Sign(tilt) * 90);
             Tick(.3f);
@@ -438,6 +508,7 @@ namespace Solris.SleepPose.Tests
         [TestCase(20, -90, 3)]
         public void ShallowDownwardGazeSelectsProneUnlessOnEitherSide(float pitch, float roll, int expected)
         {
+            animator.SetBool(FootLock, true);
             SampleHead(Vector3.zero, new Vector3(pitch, 0, roll), roll == 0 ? 180 : -roll);
             Tick(.2f);
             for (int i = 0; i < 20; i++)
@@ -465,7 +536,12 @@ namespace Solris.SleepPose.Tests
             Assert.AreEqual(2, animator.GetInteger(Direction));
             LookDown(12);
             Assert.AreEqual(2, animator.GetInteger(Direction));
-            LookDown(8);
+            LookDown(locked ? 8 : 5);
+            if (!locked)
+            {
+                Assert.AreEqual(2, animator.GetInteger(Direction));
+                LookDown(2);
+            }
             Assert.AreEqual(0, animator.GetInteger(Direction));
         }
 

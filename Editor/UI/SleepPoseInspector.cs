@@ -132,7 +132,13 @@ namespace Solris.SleepPose
                 Field("rollAngle", "横向き・耳の傾き（°）");
                 Field("backAngle", "仰向け・顔の上向き（°）");
                 Field("proneAngle", "うつ伏せ・顔の下向き（°）");
-                EditorGUILayout.HelpBox("各角度は水平が0°です。脚固定オフではアバターの旋回と頭の傾きが一致すると寝返りします。開始時と脚固定中は頭の傾きだけで判定します。頭を起こすと旋回を待たず仰向けに戻ります。", MessageType.Info);
+                Field("turnConfirmationPercent", "旋回後に必要な傾き（%）");
+                int percent = serializedObject.FindProperty("turnConfirmationPercent").intValue;
+                float Angle(string name) => SleepControls.ConfirmationAngle(serializedObject.FindProperty(name).floatValue, percent);
+                EditorGUILayout.HelpBox(
+                    $"脚固定オフで旋回したときの目安\n横向き {Angle("rollAngle"):0.##}°　仰向け {Angle("backAngle"):0.##}°　うつ伏せ {Angle("proneAngle"):0.##}°\n" +
+                    "旋回後も姿勢が変わりにくい場合は割合を下げます。開始時と脚固定中は上の3つの角度をそのまま使います。",
+                    MessageType.Info);
                 Field("rollDelay", "確定までの時間（秒）");
                 Field("blendTime", "遷移時間（秒）");
             }

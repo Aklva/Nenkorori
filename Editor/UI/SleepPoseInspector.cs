@@ -118,13 +118,18 @@ namespace Solris.SleepPose
             {
                 EditorGUILayout.Space();
                 CreateCachedEditor(selected, typeof(SleepPresetInspector), ref presetInspector);
-                ((SleepPresetInspector)presetInspector).Avatar = avatar;
+                ((SleepPresetInspector)presetInspector).Settings = Settings;
                 using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
                 {
                     EditorGUILayout.LabelField("共有アセットの編集", EditorStyles.boldLabel);
                     presetInspector.OnInspectorGUI();
                 }
             }
+
+            var alignHead = serializedObject.FindProperty("alignHead");
+            alignHead.boolValue = EditorGUILayout.ToggleLeft("首の向きの違いによる姿勢崩れを抑制", alignHead.boolValue);
+            if (alignHead.boolValue)
+                EditorGUILayout.HelpBox("頭の追跡中は寝姿勢に合わせて首と頭の向きを補正します。自動姿勢矯正で頭を固定する間は元のポーズの向きに戻します。", MessageType.Info);
 
             Field("breathing", "睡眠中の呼吸");
             if (serializedObject.FindProperty("breathing").boolValue)

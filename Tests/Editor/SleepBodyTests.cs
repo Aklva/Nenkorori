@@ -17,7 +17,9 @@ namespace Solris.SleepPose.Tests
         SleepPreset preset;
         SleepPoseSettings settings;
         readonly AnimationClip[,] clips = new AnimationClip[1, 4];
+        readonly AnimationClip[,] originalHeads = new AnimationClip[1, 4];
         readonly PoseSample[,] samples = new PoseSample[1, 4];
+        Quaternion neutralFace;
         PlayableGraph graph;
         AnimatorController controller;
         AnimatorControllerPlayable player;
@@ -32,9 +34,12 @@ namespace Solris.SleepPose.Tests
             settings = root.AddComponent<SleepPoseSettings>();
             preset = SleepPoseSetup.Defaults(SleepPoseSetup.Catalog(null)).First();
             settings.presets.Add(preset);
+            neutralFace = SleepMotion.NeutralFace(avatar);
             for (var i = 0; i < 4; i++)
             {
-                clips[0, i] = SleepMotion.Bake(avatar, preset.poses[i]);
+                originalHeads[0, i] = new AnimationClip();
+                clips[0, i] = SleepMotion.Bake(avatar, preset.poses[i],
+                    headTarget: SleepMotion.HeadTarget(i, neutralFace), originalHead: originalHeads[0, i]);
                 samples[0, i] = SleepMotion.Measure(avatar, clips[0, i]);
             }
         }
@@ -44,6 +49,7 @@ namespace Solris.SleepPose.Tests
         {
             if (graph.IsValid()) graph.Destroy();
             foreach (var clip in clips) if (clip) Object.DestroyImmediate(clip);
+            foreach (var clip in originalHeads) if (clip) Object.DestroyImmediate(clip);
             if (controller) Object.DestroyImmediate(controller);
             if (preset) Object.DestroyImmediate(preset);
             if (root) Object.DestroyImmediate(root);
@@ -55,6 +61,65 @@ namespace Solris.SleepPose.Tests
             var expected = SleepMotion.NeutralFace(avatar);
             avatar.GetBoneTransform(HumanBodyBones.Head).Rotate(30, 15, 20);
             Assert.That(Quaternion.Angle(expected, SleepMotion.NeutralFace(avatar)), Is.LessThan(.05f));
+        }
+
+        [Test]
+        public void TrackedHeadFollowsTheBedWithoutChangingBodyMuscles()
+        {
+            var directions = new[] { Vector3.up, Vector3.left, Vector3.down, Vector3.right };
+            for (int d = 0; d < 4; d++)
+            {
+                var face = samples[0, d].headRotation * neutralFace;
+                Assert.That(Vector3.Angle(face * Vector3.forward, directions[d]), Is.LessThan(1f), $"face {d}");
+                Assert.That(Vector3.Angle(face * Vector3.up, Vector3.back), Is.LessThan(1f), $"crown {d}");
+                var original = SleepMotion.Bake(avatar, preset.poses[d]);
+                try
+                {
+                    foreach (var binding in AnimationUtility.GetCurveBindings(original))
+                    {
+                        var key = binding.propertyName;
+                        if (key.StartsWith("Root")) continue;
+                        var output = key.StartsWith("Head ") || key.StartsWith("Neck ") ? originalHeads : clips;
+                        Assert.That(AnimationUtility.GetEditorCurve(output[0, d], binding).Evaluate(0),
+                            Is.EqualTo(AnimationUtility.GetEditorCurve(original, binding).Evaluate(0)), key);
+                    }
+                }
+                finally { Object.DestroyImmediate(original); }
+            }
+        }
+
+        [Test]
+        public void CorrectionRestoresAuthoredNeckOnlyWhileLocked()
+        {
+            var head = avatar.GetBoneTransform(HumanBodyBones.Head);
+            var spine = avatar.GetBoneTransform(HumanBodyBones.Spine);
+            var original = SleepMotion.Bake(avatar, preset.poses[2]);
+            SleepMotion.Measure(avatar, original);
+            var authored = Quaternion.Inverse(spine.rotation) * head.rotation;
+            Object.DestroyImmediate(original);
+            Play();
+            player.SetBool(Enabled, true);
+            player.SetBool(FootLock, true);
+            player.SetInteger(AnchorDirection, 1);
+            player.SetInteger(Direction, 2);
+            Step();
+            var tracked = head.rotation;
+            var body = spine.rotation;
+            var anchor = Feet;
+            player.SetBool(Correcting, true);
+            Step();
+            Assert.That(Quaternion.Angle(head.rotation, tracked), Is.GreaterThan(20));
+            Assert.That(Quaternion.Angle(Quaternion.Inverse(spine.rotation) * head.rotation, authored), Is.LessThan(.1f));
+            Assert.That(Quaternion.Angle(body, spine.rotation), Is.LessThan(.1f));
+            Assert.That(Vector3.Distance(anchor, Feet), Is.LessThan(.001f));
+            player.SetBool(Correcting, false);
+            Step();
+            Assert.That(Quaternion.Angle(head.rotation, tracked), Is.LessThan(.1f));
+            player.SetBool(Correcting, true);
+            player.SetBool(FootLock, false);
+            Step();
+            Assert.That(Quaternion.Angle(head.rotation, root.transform.rotation * SleepBody.Yaw(2) *
+                samples[0, 2].headRotation), Is.LessThan(.1f));
         }
 
         [Test]
@@ -103,6 +168,7 @@ namespace Solris.SleepPose.Tests
             float unit = SleepMotion.Unit(avatar, clips[0, 0], samples[0, 0]);
             SleepBody.Build(controller, settings, clips, samples, unit, true);
             SleepRoll.Build(controller, avatar, clips, unit, settings.blendTime);
+            SleepControls.Build(controller, avatar, settings, samples, neutralFace, originalHeads);
             SleepMenu.Install(settings, controller, true);
             graph = PlayableGraph.Create("Sleep Pose movement test");
             graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);

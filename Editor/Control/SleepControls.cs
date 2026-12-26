@@ -21,15 +21,15 @@ namespace Solris.SleepPose
         const float Valid = .001f;
 
         internal static void Build(AnimatorController controller, Animator avatar, SleepPoseSettings settings,
-            PoseSample[,] samples, Quaternion neutralFace)
+            PoseSample[,] samples, Quaternion neutralFace, AnimationClip[,] originalHeads)
         {
             var sensors = new SleepSensors(avatar.transform, avatar.GetBoneTransform(HumanBodyBones.Head),
                 avatar.GetBoneTransform(HumanBodyBones.Hips), settings, neutralFace);
-            Build(controller, sensors, settings, samples);
+            Build(controller, sensors, settings, samples, originalHeads);
         }
 
         internal static void Build(AnimatorController controller, SleepSensors sensors, SleepPoseSettings settings,
-            PoseSample[,] samples)
+            PoseSample[,] samples, AnimationClip[,] originalHeads = null)
         {
             var fx = new AnimatorController { name = "SleepPose Sensors" };
             var merge = sensors.root.gameObject.AddComponent<ModularAvatarMergeAnimator>();
@@ -70,14 +70,14 @@ namespace Solris.SleepPose
             Heading(fx, sensors, settings);
             Turn(fx, settings);
             if (settings.autoCorrection) Correction(fx, settings);
-            TrackingLayers(controller, settings.autoCorrection);
+            TrackingLayers(controller, settings.autoCorrection, originalHeads);
         }
 
-        static AnimatorStateMachine Layer(AnimatorController controller, string name)
+        static AnimatorStateMachine Layer(AnimatorController controller, string name, AvatarMask mask = null)
         {
             var machine = new AnimatorStateMachine { name = "SleepPose " + name };
             controller.AddLayer(new AnimatorControllerLayer
-                { name = machine.name, defaultWeight = 1, stateMachine = machine });
+                { name = machine.name, defaultWeight = 1, stateMachine = machine, avatarMask = mask });
             return machine;
         }
 
@@ -475,7 +475,7 @@ namespace Solris.SleepPose
             After(fx, resume, ready, settings.recoveryDelay);
         }
 
-        static void TrackingLayers(AnimatorController controller, bool correction)
+        static void TrackingLayers(AnimatorController controller, bool correction, AnimationClip[,] originalHeads)
         {
             void Switch(string name, System.Action<AnimatorState, bool> configure, params string[] keys)
             {
@@ -501,10 +501,34 @@ namespace Solris.SleepPose
                 var t = state.AddStateMachineBehaviour<VRCAnimatorTrackingControl>();
                 t.trackingLeftHand = t.trackingRightHand = Mode(active);
             }, Enabled, HandLock);
-            if (correction)
+            if (!correction) return;
+            if (originalHeads == null)
+            {
                 Switch("Head", (state, active) =>
                     state.AddStateMachineBehaviour<VRCAnimatorTrackingControl>().trackingHead = Mode(active),
                     Enabled, FootLock, Correcting);
+                return;
+            }
+
+            // During a correction the animation takes back the head. Restore just
+            // its authored muscles, sharing the same clip across all anchor yaws.
+            var mask = new AvatarMask { name = "SleepPose Head" };
+            for (var part = AvatarMaskBodyPart.Root; part < AvatarMaskBodyPart.LastBodyPart; part++)
+                mask.SetHumanoidBodyPartActive(part, part == AvatarMaskBodyPart.Head);
+            var machine = Layer(controller, "Head", mask);
+            var released = machine.AddState("Released");
+            released.AddStateMachineBehaviour<VRCAnimatorTrackingControl>().trackingHead = Tracking.Tracking;
+            foreach (var key in new[] { Enabled, FootLock, Correcting })
+                When(machine.AddAnyStateTransition(released), Check(key, IfNot));
+            for (int p = 0; p < originalHeads.GetLength(0); p++)
+            for (int d = 0; d < 4; d++)
+            {
+                var hold = machine.AddState($"Original {p}/{d}");
+                hold.motion = originalHeads[p, d];
+                hold.AddStateMachineBehaviour<VRCAnimatorTrackingControl>().trackingHead = Tracking.Animation;
+                When(machine.AddAnyStateTransition(hold), Check(Enabled, If), Check(FootLock, If), Check(Correcting, If),
+                    Check(Preset, AnimatorConditionMode.Equals, p), Check(Direction, AnimatorConditionMode.Equals, d));
+            }
         }
     }
 }

@@ -11,6 +11,7 @@ namespace Solris.SleepPose
         public List<SleepPreset> presets = new();
         public int initialPreset;
         public bool breathing = true;
+        public bool alignHead = true;
 
         [Range(46, 80)] public float rollAngle = 60;
         [Range(46, 80)] public float backAngle = 48;

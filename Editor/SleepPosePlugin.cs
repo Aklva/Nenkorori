@@ -51,6 +51,8 @@ namespace Solris.SleepPose
             var adjusted = KawaiiIntegration.AdjustedClips(systems);
             var samples = new PoseSample[settings.presets.Count, 4];
             var clips = new AnimationClip[settings.presets.Count, 4];
+            var originalHeads = settings.alignHead && settings.autoCorrection
+                ? new AnimationClip[settings.presets.Count, 4] : null;
             // Keep editor behaviours inactive while the sampling copy is created.
             var stage = new GameObject("Sleep Pose calibration") { hideFlags = HideFlags.HideAndDontSave };
             stage.SetActive(false);
@@ -74,7 +76,10 @@ namespace Solris.SleepPose
                     var slot = settings.presets[i].poses[d];
                     adjusted.TryGetValue(slot.clip, out var source);
                     if (source.clip) adjustedCount++;
-                    var clip = clips[i, d] = SleepMotion.Bake(probe, slot, source.clip, source.side);
+                    if (originalHeads != null)
+                        originalHeads[i, d] = new AnimationClip { name = $"SleepPose Original head {i}/{d}" };
+                    var clip = clips[i, d] = SleepMotion.Bake(probe, slot, source.clip, source.side,
+                        settings.alignHead ? SleepMotion.HeadTarget(d, neutralFace) : null, originalHeads?[i, d]);
                     var sample = samples[i, d] = SleepMotion.Measure(probe, clip);
                     if (unit == 0) unit = SleepMotion.Unit(probe, clip, sample);
                     useX |= Mathf.Abs(sample.feet.x) > .001f;
@@ -88,7 +93,7 @@ namespace Solris.SleepPose
                     state.usePosingBreathing = KawaiiIntegration.ConfigureBreathing(settings.transform, systems);
                 // Position tolerances are specified in metres at the uploaded avatar scale.
                 settings.positionTolerance /= animator.transform.lossyScale.y;
-                SleepControls.Build(controller, animator, settings, samples, neutralFace);
+                SleepControls.Build(controller, animator, settings, samples, neutralFace, originalHeads);
                 SleepMenu.Install(settings, controller, useX);
                 var merge = settings.gameObject.AddComponent<ModularAvatarMergeAnimator>();
                 merge.animator = controller;

@@ -9,6 +9,7 @@ namespace Solris.SleepPose
     internal sealed class SleepPosePreview : EditorWindow
     {
         GameObject source;
+        SleepPoseSettings settings;
         SleepPreset preset;
         PreviewRenderUtility preview;
         Animator animator;
@@ -21,11 +22,12 @@ namespace Solris.SleepPose
         bool playing, lockFeet, floor = true, markHead;
         double time;
 
-        internal static void Open(GameObject avatar, SleepPreset preset, int direction)
+        internal static void Open(GameObject avatar, SleepPoseSettings settings, SleepPreset preset, int direction)
         {
             var window = GetWindow<SleepPosePreview>("寝返りプレビュー");
             window.minSize = new Vector2(440, 350);
             window.source = avatar;
+            window.settings = settings;
             window.preset = preset;
             window.anchorDirection = direction;
             window.angle = Mathf.DeltaAngle(0, -90f * direction);
@@ -65,8 +67,11 @@ namespace Solris.SleepPose
                 clone.SetActive(true);
                 stage.SetActive(true);
                 scale = animator.humanScale;
+                bool alignHead = settings && settings.alignHead;
+                var neutralFace = alignHead ? SleepMotion.NeutralFace(animator) : Quaternion.identity;
                 for (int i = 0; i < motions.Length; i++)
-                    motions[i] = SleepMotion.Bake(animator, preset.poses[i]);
+                    motions[i] = SleepMotion.Bake(animator, preset.poses[i],
+                        headTarget: alignHead ? SleepMotion.HeadTarget(i, neutralFace) : null);
                 if (lockFeet)
                 {
                     var feet = SleepMotion.Measure(animator, motions[anchorDirection]).feet;

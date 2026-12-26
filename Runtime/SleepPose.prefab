@@ -47,6 +47,7 @@ MonoBehaviour:
   presets: []
   initialPreset: 0
   breathing: 1
+  alignHead: 1
   rollAngle: 60
   backAngle: 48
   proneAngle: 15

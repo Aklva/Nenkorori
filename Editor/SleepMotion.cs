@@ -1,4 +1,5 @@
 using System;
+using jp.unisakistudio.posingsystemeditor;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Animations;
@@ -23,8 +24,14 @@ namespace Solris.SleepPose
         static void Write(AnimationClip clip, string key, float value) =>
             AnimationUtility.SetEditorCurve(clip, Binding(key), AnimationCurve.Constant(0, 1, value));
 
+        // In bed space the crown points towards the pillow (-Z). Rotating around
+        // the bed axis puts the right ear up on the left side and down on the right.
+        internal static Quaternion HeadTarget(int direction, Quaternion boneToFace) =>
+            Quaternion.AngleAxis(90 * direction, Vector3.forward) *
+            Quaternion.LookRotation(Vector3.up, Vector3.back) * Quaternion.Inverse(boneToFace);
+
         internal static AnimationClip Bake(Animator avatar, SleepPoseSlot slot, AnimationClip adjustedClip = null,
-            bool rollSide = false)
+            bool rollSide = false, Quaternion? headTarget = null, AnimationClip originalHead = null)
         {
             var source = adjustedClip != null ? adjustedClip : slot.clip;
             float time = source.length * (rollSide ? (slot.mirror ? 1f : 0f) : .5f);
@@ -63,10 +70,10 @@ namespace Solris.SleepPose
                 AnimationUtility.SetAnimationClipSettings(result, settings);
 
                 // The authored back, side and prone clips have different headings.
-                var pose = Measure(avatar, result);
-                var axis = pose.feet - pose.head;
-                float yaw = -Mathf.Atan2(axis.x, axis.z) * Mathf.Rad2Deg;
-                WriteRotation(result, Quaternion.Euler(slot.rotation) * Quaternion.AngleAxis(yaw, Vector3.up) * q);
+                var yaw = BedRotation(Measure(avatar, result));
+                if (headTarget.HasValue)
+                    yaw = AlignHead(avatar, result, yaw, headTarget.Value, originalHead);
+                WriteRotation(result, Quaternion.Euler(slot.rotation) * yaw * q);
                 var centered = Measure(avatar, result);
                 var displacement = slot.position - Vector3.ProjectOnPlane(centered.head, Vector3.up);
                 Translate(result, displacement / Unit(avatar, result, centered));
@@ -77,6 +84,42 @@ namespace Solris.SleepPose
                 Object.DestroyImmediate(result);
                 throw;
             }
+        }
+
+        static Quaternion BedRotation(PoseSample pose)
+        {
+            var axis = pose.feet - pose.head;
+            return Quaternion.AngleAxis(-Mathf.Atan2(axis.x, axis.z) * Mathf.Rad2Deg, Vector3.up);
+        }
+
+        static Quaternion AlignHead(Animator avatar, AnimationClip clip, Quaternion yaw, Quaternion target,
+            AnimationClip originalHead)
+        {
+            var head = avatar.GetBoneTransform(HumanBodyBones.Head);
+            var names = HumanTrait.MuscleName;
+            var muscles = PosingSystemFaceForwardUtility.Muscles;
+            if (originalHead)
+                foreach (var i in muscles)
+                    Write(originalHead, names[i], AnimationUtility.GetEditorCurve(clip, Binding(names[i]))?.Evaluate(0) ?? 0);
+
+            // Measure leaves the sampled pose on the disposable rig. Moving the
+            // neck shifts the head pivot, so refine the bed axis before centering.
+            using var handler = new HumanPoseHandler(avatar.avatar, avatar.transform);
+            var pose = new HumanPose();
+            handler.GetHumanPose(ref pose);
+            // GetHumanPose returns world rotation. SetHumanPose inside Solve
+            // applies the avatar rotation again unless we remove it here.
+            pose.bodyRotation = Quaternion.Inverse(avatar.transform.rotation) * pose.bodyRotation;
+            for (int pass = 0; pass < 3; pass++)
+            {
+                var goal = avatar.transform.rotation * Quaternion.Inverse(yaw) * target;
+                PosingSystemFaceForwardUtility.Solve(handler, head, goal, ref pose);
+                foreach (var i in muscles) Write(clip, names[i], pose.muscles[i]);
+                var next = BedRotation(Measure(avatar, clip));
+                if (Quaternion.Angle(yaw, next) < .1f) return next;
+                yaw = next;
+            }
+            return yaw;
         }
 
         internal static Quaternion Rotation(AnimationClip clip, float time = 0) => new Quaternion(

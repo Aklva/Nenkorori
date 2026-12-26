@@ -15,7 +15,8 @@ namespace Aklva.SleepPose
     public sealed class SleepPosePlugin : Plugin<SleepPosePlugin>
     {
         const string PosingPlugin = "jp.unisakistudio.posingsystemeditor.posingsystemconverter";
-        public override string QualifiedName => "io.github.aklva.sleep-pose";
+        internal const string PackageId = "org.solris.sleep-pose";
+        public override string QualifiedName => PackageId;
         public override string DisplayName => "Sleep Pose";
 
         protected override void Configure()

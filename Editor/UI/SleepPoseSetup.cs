@@ -10,7 +10,7 @@ namespace Aklva.SleepPose
     internal static class SleepPoseSetup
     {
         const string Menu = "GameObject/Sleep Pose/睡眠ポーズを追加";
-        const string Prefab = "Packages/io.github.aklva.sleep-pose/Runtime/SleepPose.prefab";
+        const string Prefab = "Packages/" + SleepPosePlugin.PackageId + "/Runtime/SleepPose.prefab";
         const string Folder = "Assets/SleepPose/Presets";
 
         [MenuItem(Menu, true)]

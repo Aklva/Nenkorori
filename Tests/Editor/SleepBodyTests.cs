@@ -5,9 +5,9 @@ using UnityEditor.Animations;
 using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
-using static Aklva.SleepPose.SleepParameters;
+using static Solris.SleepPose.SleepParameters;
 
-namespace Aklva.SleepPose
+namespace Solris.SleepPose.Tests
 {
     public sealed class SleepBodyTests
     {

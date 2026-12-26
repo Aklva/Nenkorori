@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-namespace Aklva.SleepPose
+namespace Solris.SleepPose
 {
     [Serializable]
     public sealed class SleepPoseSlot

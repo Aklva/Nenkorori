@@ -7,9 +7,9 @@ using VRC.Dynamics;
 using VRC.SDK3.Dynamics.Contact.Components;
 using VRC.SDK3.Dynamics.Constraint.Components;
 using VRC.SDKBase;
-using static Aklva.SleepPose.SleepParameters;
+using static Solris.SleepPose.SleepParameters;
 
-namespace Aklva.SleepPose.Tests
+namespace Solris.SleepPose.Tests
 {
     // Run the generated state machines with Unity's clock and transitions.
     // The client normally supplies sensor values and responds to SDK driver callbacks.

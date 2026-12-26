@@ -1,9 +1,9 @@
 using UnityEditor.Animations;
 using UnityEngine;
-using static Aklva.SleepPose.SleepParameters;
+using static Solris.SleepPose.SleepParameters;
 using Object = UnityEngine.Object;
 
-namespace Aklva.SleepPose
+namespace Solris.SleepPose
 {
     internal static class SleepBody
     {

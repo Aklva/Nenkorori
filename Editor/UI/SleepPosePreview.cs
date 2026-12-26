@@ -4,7 +4,7 @@ using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
 
-namespace Aklva.SleepPose
+namespace Solris.SleepPose
 {
     internal sealed class SleepPosePreview : EditorWindow
     {

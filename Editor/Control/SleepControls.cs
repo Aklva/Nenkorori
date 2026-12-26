@@ -4,13 +4,13 @@ using nadena.dev.modular_avatar.core;
 using UnityEditor.Animations;
 using UnityEngine;
 using VRC.SDK3.Avatars.Components;
-using static Aklva.SleepPose.SleepParameters;
+using static Solris.SleepPose.SleepParameters;
 using static UnityEditor.Animations.AnimatorConditionMode;
 using Change = VRC.SDKBase.VRC_AvatarParameterDriver.ChangeType;
 using Parameter = VRC.SDKBase.VRC_AvatarParameterDriver.Parameter;
 using Tracking = VRC.SDKBase.VRC_AnimatorTrackingControl.TrackingType;
 
-namespace Aklva.SleepPose
+namespace Solris.SleepPose
 {
     internal static class SleepControls
     {

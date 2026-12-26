@@ -9,7 +9,7 @@ VRChat のアバターで、頭の向きに合わせて4方向の寝姿勢を切
 
 ## 導入
 
-パッケージ ID は `org.solris.sleep-pose` です。旧 ID で導入済みの場合は、Package Manager で旧パッケージを外してから新しいものを追加します。`Assets/SleepPose/Presets` のアセットはそのまま使えます。
+パッケージ ID は `org.solris.sleep-pose` です。
 
 Unity 2022.3.22f1、VRChat Avatars SDK 3.10.7、Modular Avatar 1.19.5、NDMF 1.15.1、可愛いポーズ 3.2.0、ポーズシステム 3.3.2 の組み合わせで開発しています。依存パッケージは先に導入してください。アバター、モーション、RBS の素材は同梱していません。
 
@@ -66,5 +66,5 @@ Expressions メニューの **睡眠 → 睡眠モード** をオンにします
 - フリー時の高さ入力はアバターローカルで −0.5～1.5 m、固定時の左右・前後は各 ±2 m です。身長、床、寝具の高さによっては範囲外になります。センサー値が取得できないときは新たな矯正を行いません。
 - 脚固定の基準は遷移後の両足首の中点です。ポーズ間の補間、左右の脚の開き、ルームスケール移動では個々の足が動くことがあります。全身が一緒に移動した場合は腰と頭の相対位置も変わりません。
 - 初期構成はローカル専用の Contact Sender 4個、Receiver 11個と VRC Constraint 3個を追加します。同期パラメーターは初期4プリセットで32ビットです。補正で左右の固定座標が必要になると8ビット増え、プリセット数によっても変わります。実際の合計は SDK で確認してください。
-- EditMode テストは Unity Test Framework から実行できます。プロジェクトの `Packages/manifest.json` の `testables` に `org.solris.sleep-pose` を加え、Test Runner で `Aklva.SleepPose.Tests` を選択します。SDK の接触計算、Animator の遷移、Humanoid の姿勢・足位置、メニュー生成を検証します。クライアントによる Parameter Driver の書き込みはテスト側で再現します。
+- EditMode テストは Unity Test Framework から実行できます。プロジェクトの `Packages/manifest.json` の `testables` に `org.solris.sleep-pose` を加え、Test Runner で `Solris.SleepPose.Tests` を選択します。SDK の接触計算、Animator の遷移、Humanoid の姿勢・足位置、メニュー生成を検証します。クライアントによる Parameter Driver の書き込みはテスト側で再現します。
 - 実機では、脚固定の両状態での頭の上下、寝返り、うつ伏せでの誤矯正、矯正からの追跡復帰、睡眠終了時の既存ポーズへの復帰、別クライアントでの見え方を確認してください。

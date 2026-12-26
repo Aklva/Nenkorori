@@ -3,7 +3,7 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
 
-namespace Aklva.SleepPose
+namespace Solris.SleepPose.Tests
 {
     public class UIEditorTests
     {

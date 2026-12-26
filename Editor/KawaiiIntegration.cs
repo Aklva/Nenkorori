@@ -5,7 +5,7 @@ using jp.unisakistudio.posingsystemeditor;
 using UnityEditor.Animations;
 using UnityEngine;
 
-namespace Aklva.SleepPose
+namespace Solris.SleepPose
 {
     internal static class KawaiiIntegration
     {

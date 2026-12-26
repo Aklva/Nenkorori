@@ -3,10 +3,10 @@ using nadena.dev.modular_avatar.core;
 using UnityEditor.Animations;
 using UnityEngine;
 using VRC.SDK3.Avatars.ScriptableObjects;
-using static Aklva.SleepPose.SleepParameters;
+using static Solris.SleepPose.SleepParameters;
 using Control = VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionsMenu.Control;
 
-namespace Aklva.SleepPose
+namespace Solris.SleepPose
 {
     internal static class SleepMenu
     {

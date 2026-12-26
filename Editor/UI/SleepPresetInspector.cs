@@ -4,9 +4,9 @@ using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using VRC.SDK3.Avatars.Components;
-using Choice = Aklva.SleepPose.SleepPoseSetup.Choice;
+using Choice = Solris.SleepPose.SleepPoseSetup.Choice;
 
-namespace Aklva.SleepPose
+namespace Solris.SleepPose
 {
     [CustomEditor(typeof(SleepPreset))]
     internal sealed class SleepPresetInspector : Editor

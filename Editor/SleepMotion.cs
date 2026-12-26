@@ -5,7 +5,7 @@ using UnityEngine.Animations;
 using UnityEngine.Playables;
 using Object = UnityEngine.Object;
 
-namespace Aklva.SleepPose
+namespace Solris.SleepPose
 {
     // Sample only the temporary humanoid used for preview or build.
     internal static class SleepMotion

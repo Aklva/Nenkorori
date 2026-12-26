@@ -5,7 +5,7 @@ using UnityEditor;
 using UnityEngine;
 using VRC.SDK3.Avatars.Components;
 
-namespace Aklva.SleepPose
+namespace Solris.SleepPose
 {
     internal static class SleepPoseSetup
     {

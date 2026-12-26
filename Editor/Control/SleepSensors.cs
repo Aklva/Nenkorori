@@ -4,7 +4,7 @@ using VRC.Dynamics;
 using VRC.SDK3.Dynamics.Constraint.Components;
 using VRC.SDK3.Dynamics.Contact.Components;
 
-namespace Aklva.SleepPose
+namespace Solris.SleepPose
 {
     // Face proximity is a projection in a scaled box. Unlike world distances it
     // stays normalized when the user changes avatar scale in VRChat.

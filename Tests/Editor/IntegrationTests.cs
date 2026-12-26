@@ -4,10 +4,10 @@ using NUnit.Framework;
 using UnityEditor.Animations;
 using UnityEngine;
 using VRC.SDK3.Avatars.ScriptableObjects;
-using static Aklva.SleepPose.SleepParameters;
+using static Solris.SleepPose.SleepParameters;
 using Control = VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionsMenu.Control;
 
-namespace Aklva.SleepPose.Tests
+namespace Solris.SleepPose.Tests
 {
     public sealed class IntegrationTests
     {

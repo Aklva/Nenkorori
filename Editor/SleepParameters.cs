@@ -1,9 +1,9 @@
 using System.Runtime.CompilerServices;
 using UnityEngine;
 
-[assembly: InternalsVisibleTo("Aklva.SleepPose.Tests")]
+[assembly: InternalsVisibleTo("Solris.SleepPose.Tests")]
 
-namespace Aklva.SleepPose
+namespace Solris.SleepPose
 {
     internal static class SleepParameters
     {

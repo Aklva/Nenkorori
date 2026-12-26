@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using VRC.SDKBase;
 
-namespace Aklva.SleepPose
+namespace Solris.SleepPose
 {
     [DisallowMultipleComponent]
     [AddComponentMenu("Sleep Pose/Sleep Pose Settings")]

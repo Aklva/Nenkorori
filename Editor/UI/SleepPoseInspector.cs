@@ -5,7 +5,7 @@ using UnityEditorInternal;
 using UnityEngine;
 using VRC.SDK3.Avatars.Components;
 
-namespace Aklva.SleepPose
+namespace Solris.SleepPose
 {
     [CustomEditor(typeof(SleepPoseSettings))]
     internal sealed class SleepPoseInspector : Editor

@@ -8,9 +8,9 @@ using UnityEngine;
 using VRC.SDK3.Avatars.Components;
 using Object = UnityEngine.Object;
 
-[assembly: ExportsPlugin(typeof(Aklva.SleepPose.SleepPosePlugin))]
+[assembly: ExportsPlugin(typeof(Solris.SleepPose.SleepPosePlugin))]
 
-namespace Aklva.SleepPose
+namespace Solris.SleepPose
 {
     public sealed class SleepPosePlugin : Plugin<SleepPosePlugin>
     {

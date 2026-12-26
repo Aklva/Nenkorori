@@ -1,9 +1,9 @@
 {
-  "name": "Aklva.SleepPose.Editor",
-  "rootNamespace": "Aklva.SleepPose",
+  "name": "Solris.SleepPose.Editor",
+  "rootNamespace": "Solris.SleepPose",
   "includePlatforms": ["Editor"],
   "references": [
-    "Aklva.SleepPose",
+    "Solris.SleepPose",
     "VRC.SDKBase",
     "VRC.SDK3A",
     "nadena.dev.ndmf",

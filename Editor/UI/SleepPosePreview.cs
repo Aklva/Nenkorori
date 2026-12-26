@@ -16,6 +16,7 @@ namespace Solris.SleepPose
         AnimationMixerPlayable mixer;
         readonly AnimationClip[] motions = new AnimationClip[4];
         float angle, yaw = 90, pitch = 24, zoom = 1, scale;
+        int anchorDirection;
         bool playing, lockFeet, floor = true, markHead;
         double time;
 
@@ -25,6 +26,7 @@ namespace Solris.SleepPose
             window.minSize = new Vector2(440, 350);
             window.source = avatar;
             window.preset = preset;
+            window.anchorDirection = direction;
             window.angle = Mathf.DeltaAngle(0, -90f * direction);
             window.playing = false;
             window.Rebuild();
@@ -66,9 +68,9 @@ namespace Solris.SleepPose
                     motions[i] = SleepMotion.Bake(animator, preset.poses[i]);
                 if (lockFeet)
                 {
-                    var feet = SleepMotion.Measure(animator, motions[0]).feet;
-                    for (int i = 1; i < motions.Length; i++)
-                        SleepMotion.MatchFeet(animator, motions[i], feet);
+                    var feet = SleepMotion.Measure(animator, motions[anchorDirection]).feet;
+                    for (int i = 0; i < motions.Length; i++)
+                        if (i != anchorDirection) SleepMotion.MatchFeet(animator, motions[i], feet);
                 }
                 graph = PlayableGraph.Create("Sleep Pose Preview");
                 graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
@@ -92,6 +94,9 @@ namespace Solris.SleepPose
 
         internal static float Weight(int direction, float degrees) =>
             Mathf.Clamp01(1f - Mathf.Abs(Mathf.DeltaAngle(-90f * direction, degrees)) / 90f);
+
+        internal static int NearestDirection(float degrees) =>
+            (4 - Mathf.RoundToInt(Mathf.DeltaAngle(0, degrees) / 90f)) % 4;
 
         void Update()
         {
@@ -149,7 +154,11 @@ namespace Solris.SleepPose
             {
                 EditorGUI.BeginChangeCheck();
                 lockFeet = GUILayout.Toggle(lockFeet, "脚固定");
-                if (EditorGUI.EndChangeCheck()) Rebuild();
+                if (EditorGUI.EndChangeCheck())
+                {
+                    if (lockFeet) anchorDirection = NearestDirection(angle);
+                    Rebuild();
+                }
                 floor = GUILayout.Toggle(floor, "床");
                 markHead = GUILayout.Toggle(markHead, "頭の位置");
                 GUILayout.FlexibleSpace();

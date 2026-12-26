@@ -9,6 +9,9 @@ namespace Solris.SleepPose
     {
         internal const string Layer = "SleepPose Body";
 
+        // Slots run back, left, prone, right. The normalized pose points along +Z.
+        internal static Quaternion Yaw(int direction) => Quaternion.AngleAxis(90f * direction, Vector3.up);
+
         internal static void Build(AnimatorController controller, SleepPoseSettings settings,
             AnimationClip[,] clips, PoseSample[,] samples, float unit, bool useX)
         {
@@ -39,43 +42,29 @@ namespace Solris.SleepPose
             Enter(idle, false);
             for (int preset = 0; preset < settings.presets.Count; preset++)
             for (int direction = 0; direction < 4; direction++)
-            for (int lockMode = 0; lockMode <= 1; lockMode++)
             {
-                bool locked = lockMode == 1;
-                var state = machine.AddState($"{preset}/{direction}/{(locked ? "Fixed" : "Free")}",
-                    new Vector3(400 + direction * 260, 100 + (2 * preset + lockMode) * 70));
-                state.iKOnFeet = false;
-                state.writeDefaultValues = true;
-                var slot = settings.presets[preset].poses[direction];
-                state.motion = WithHeading(yaw => MotionFor(clips[preset, direction], samples[preset, direction],
-                    unit, locked, useX, slot.position.y, yaw));
-                var transition = Enter(state, true);
-                transition.AddCondition(AnimatorConditionMode.Equals, preset, Preset);
-                transition.AddCondition(AnimatorConditionMode.Equals, direction, Direction);
-                transition.AddCondition(locked ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0, FootLock);
-            }
-        }
+                void Pose(int? anchor)
+                {
+                    var mode = anchor.HasValue ? $"Fixed {anchor}" : "Free";
+                    var row = 5 * preset + (anchor.HasValue ? anchor.Value + 1 : 0);
+                    var state = machine.AddState($"{preset}/{direction}/{mode}",
+                        new Vector3(400 + direction * 260, 100 + row * 70));
+                    state.iKOnFeet = false;
+                    state.writeDefaultValues = true;
+                    var slot = settings.presets[preset].poses[direction];
+                    state.motion = MotionFor(clips[preset, direction], samples[preset, direction],
+                        unit, anchor.HasValue, useX, slot.position.y, Yaw(anchor ?? direction));
+                    var transition = Enter(state, true);
+                    transition.AddCondition(AnimatorConditionMode.Equals, preset, Preset);
+                    transition.AddCondition(AnimatorConditionMode.Equals, direction, Direction);
+                    transition.AddCondition(anchor.HasValue ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0, FootLock);
+                    if (anchor.HasValue)
+                        transition.AddCondition(AnimatorConditionMode.Equals, anchor.Value, AnchorDirection);
+                }
 
-        // Project the head-to-feet axis onto the floor. Use the same rotation
-        // for the humanoid and the reference against which head drift is tested.
-        internal static BlendTree WithHeading(System.Func<Quaternion, Motion> motion)
-        {
-            var tree = new BlendTree
-            {
-                name = "SleepPose Heading", blendType = BlendTreeType.SimpleDirectional2D,
-                blendParameter = HeadingX, blendParameterY = HeadingZ
-            };
-            // Keep the difference between the linear RootT chord and the
-            // rotational arc below 2% of the distance to the pivot.
-            for (float angle = 0; angle < 360; angle += 22.5f)
-            {
-                var yaw = Quaternion.AngleAxis(angle, Vector3.up);
-                var axis = yaw * Vector3.forward;
-                var child = motion(yaw);
-                if (angle == 0) tree.AddChild(child, Vector2.zero);
-                tree.AddChild(child, new Vector2(axis.x, axis.z) * .5f);
+                Pose(null);
+                for (int anchor = 0; anchor < 4; anchor++) Pose(anchor);
             }
-            return tree;
         }
 
         // Both trees use the same muscle curves. Free height places the head at the

@@ -99,6 +99,7 @@ namespace Solris.SleepPose.Tests
                 var weights = Enumerable.Range(0, 4).Select(i => SleepPosePreview.Weight(i, angle)).ToArray();
                 Assert.That(weights.Sum(), Is.EqualTo(1).Within(.00001f));
                 Assert.That(weights.Count(w => w > 0), Is.LessThanOrEqualTo(2));
+                Assert.That(weights[SleepPosePreview.NearestDirection(angle)], Is.EqualTo(weights.Max()));
             }
         }
     }

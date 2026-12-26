@@ -12,7 +12,6 @@ namespace Solris.SleepPose
     {
         internal const string Face = "SleepPose/FaceUp", Ear = "SleepPose/RightEarUp";
         internal const string Crown = "SleepPose/CrownUp";
-        internal const string AxisX = "SleepPose/AxisX", AxisZ = "SleepPose/AxisZ";
         internal const string Pitch = "SleepPose/Pitch";
         internal static readonly string[] Position = { "SleepPose/X", "SleepPose/Y", "SleepPose/Z" };
         internal static readonly string[] Limits =
@@ -49,12 +48,8 @@ namespace Solris.SleepPose
             Receiver(probes, origin, SleepControls.LiveHeight, Vector3.up, span, SleepParameters.MinHeight + span / 2);
             Receiver(center, forward, Face, Vector3.up, Arm * DirectionSpan);
             Receiver(center, right, Ear, Vector3.up, Arm * DirectionSpan);
-            // Looking sideways can turn the avatar root. The axis from the
-            // crown towards the neck still points along the bed in world space.
-            var down = Sender(face, Vector3.down * Arm);
-            Receiver(center, down, Crown, Vector3.down, Arm * DirectionSpan);
-            Receiver(center, down, AxisX, Vector3.right, Arm * DirectionSpan);
-            Receiver(center, down, AxisZ, Vector3.forward, Arm * DirectionSpan);
+            var crown = Sender(face, Vector3.up * Arm);
+            Receiver(center, crown, Crown, Vector3.up, Arm * DirectionSpan);
             if (!settings.autoCorrection) return;
 
             expectedOffset = Child(Follow(probes, hips), "Expected offset");
@@ -83,18 +78,12 @@ namespace Solris.SleepPose
             }
         }
 
-        internal Motion Reference(PoseSample sample, bool active)
-        {
-            if (active && expectedHead)
-                return SleepBody.WithHeading(yaw => ReferenceClip(sample, true, yaw));
-            return ReferenceClip(sample, active, Quaternion.identity);
-        }
-
-        AnimationClip ReferenceClip(PoseSample sample, bool active, Quaternion yaw)
+        internal AnimationClip Reference(PoseSample sample, bool active, int anchor = 0)
         {
             var clip = new AnimationClip { name = active ? "SleepPose reference" : "SleepPose off" };
             clip.SetCurve(probes.name, typeof(GameObject), "m_IsActive", AnimationCurve.Constant(0, 1, active ? 1 : 0));
             if (expectedHead == null) return clip;
+            var yaw = SleepBody.Yaw(anchor);
             var q = yaw * sample.headRotation * boneToFace;
             var offset = yaw * (sample.head - sample.hips);
             void Set(Transform target, string property, float value)

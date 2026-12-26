@@ -89,55 +89,54 @@ namespace Solris.SleepPose.Tests
         Vector3 Position(HumanBodyBones bone) => root.transform.InverseTransformPoint(avatar.GetBoneTransform(bone).position);
         Vector3 Feet => (Position(HumanBodyBones.LeftFoot) + Position(HumanBodyBones.RightFoot)) * .5f;
 
-        void SetHeading(float degrees)
-        {
-            var axis = Quaternion.AngleAxis(degrees, Vector3.up) * Vector3.forward;
-            player.SetFloat(HeadingX, axis.x);
-            player.SetFloat(HeadingZ, axis.z);
-        }
-
         [Test]
         public void BodyAxisCancelsRootYawAcrossBothSidesAndProne()
         {
             Play();
             player.SetBool(Enabled, true);
             player.SetFloat(FreeHeight, .35f);
-            for (float yaw = -180; yaw <= 180; yaw += 11.25f)
+            var rootYaw = new[] { 0, -90, 180, 90 };
+            for (int d = 0; d < 4; d++)
             {
-                root.transform.rotation = Quaternion.AngleAxis(-yaw, Vector3.up);
-                SetHeading(yaw);
-                player.SetInteger(Direction, (Mathf.RoundToInt(yaw / 90f) + 4) % 4);
+                root.transform.rotation = Quaternion.AngleAxis(rootYaw[d], Vector3.up);
+                player.SetInteger(AnchorDirection, (d + 1) % 4);
+                player.SetInteger(Direction, d);
                 Step();
                 var head = Position(HumanBodyBones.Head);
                 var axis = Vector3.ProjectOnPlane(root.transform.rotation * (Feet - head), Vector3.up);
-                Assert.That(Vector3.Angle(axis, Vector3.forward), Is.LessThan(1.5f), "axis at " + yaw);
-                Assert.That(Vector3.Distance(head, Vector3.up * .2f), Is.LessThan(.012f), "head at " + yaw);
+                Assert.That(Vector3.Angle(axis, Vector3.forward), Is.LessThan(.1f), "axis at " + d);
+                Assert.That(Vector3.Distance(head, Vector3.up * .2f), Is.LessThan(.003f), "head at " + d);
             }
         }
 
-        [Test]
-        public void ObliqueHeadingKeepsAnklesStillAcrossTurns()
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        public void LockKeepsStartingAxisAndAnklePositionAcrossTurns(int start)
         {
             Play();
             player.SetBool(Enabled, true);
+            player.SetInteger(Direction, start);
+            player.SetInteger(AnchorDirection, start);
+            Step();
+            var anchor = Feet;
+            var offset = Quaternion.Euler(0, -90 * start, 0) * anchor;
+            player.SetFloat(AnchorX, offset.x / 2);
+            player.SetFloat(AnchorZ, offset.z / 2);
+            player.SetFloat(Height, (offset.y - MinHeight) / (MaxHeight - MinHeight));
             player.SetBool(FootLock, true);
-            foreach (float heading in new[] { 11.25f, 22.5f, 45, 90, -112.5f })
+            for (int turn = 0; turn < 4; turn++)
             {
-                SetHeading(heading);
-                var anchor = Vector3.zero;
-                for (int d = 0; d < 4; d++)
-                {
-                    player.SetInteger(Direction, d);
-                    Step();
-                    if (d == 0) anchor = Feet;
-                    Assert.That(Vector3.Distance(Feet, anchor), Is.LessThan(.01f), $"heading {heading}, direction {d}");
-                }
+                player.SetInteger(Direction, (start + turn) % 4);
+                Step();
+                Assert.That(Vector3.Distance(Feet, anchor), Is.LessThan(.003f), "turn " + turn);
             }
         }
 
-        [TestCase(1, 90)]
-        [TestCase(3, -90)]
-        public void CenterRestoresSpineAndFeetAfterCompletedAndInterruptedRolls(int direction, float yaw)
+        [TestCase(1)]
+        [TestCase(3)]
+        public void CenterRestoresSpineAndFeetAfterCompletedAndInterruptedRolls(int direction)
         {
             Play();
             player.SetBool(Enabled, true);
@@ -147,11 +146,9 @@ namespace Solris.SleepPose.Tests
             var feet = Feet;
             foreach (var frames in new[] { 20, 6 })
             {
-                SetHeading(yaw);
                 player.SetInteger(Direction, direction);
                 for (int i = 0; i < frames; ++i) graph.Evaluate(1f / 60);
                 Assert.That(Quaternion.Angle(rotation, spine.rotation), Is.GreaterThan(10f));
-                SetHeading(0);
                 player.SetInteger(Direction, 0);
                 Step();
                 Assert.That(Quaternion.Angle(rotation, spine.rotation), Is.LessThan(.1f), "spine after " + frames);

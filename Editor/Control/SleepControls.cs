@@ -49,9 +49,7 @@ namespace Solris.SleepPose
                 c.AddParameter(new AnimatorControllerParameter
                     { name = Preset, type = AnimatorControllerParameterType.Int, defaultInt = settings.initialPreset });
                 c.AddParameter(Direction, AnimatorControllerParameterType.Int);
-                c.AddParameter(HeadingX, AnimatorControllerParameterType.Float);
-                c.AddParameter(new AnimatorControllerParameter
-                    { name = HeadingZ, type = AnimatorControllerParameterType.Float, defaultFloat = 1 });
+                c.AddParameter(AnchorDirection, AnimatorControllerParameterType.Int);
                 foreach (string name in new[] { FreeHeight, Height, AnchorX, AnchorZ })
                     c.AddParameter(new AnimatorControllerParameter
                     {
@@ -66,8 +64,8 @@ namespace Solris.SleepPose
                 fx.AddParameter(sensor.parameter, AnimatorControllerParameterType.Float);
             Selection(fx, SelectPreset, settings.presets.Count);
             Selection(fx, SelectDirection, 4);
+            LockDirection(fx);
             References(fx, sensors, samples, settings.autoCorrection);
-            Heading(fx);
             Heights(fx, samples, settings);
             AnchorPosition(fx, samples);
             Turn(fx, settings);
@@ -138,66 +136,51 @@ namespace Solris.SleepPose
             }
         }
 
+        static void LockDirection(AnimatorController fx)
+        {
+            var machine = Layer(fx, "Lock direction");
+            var off = machine.AddState("Off");
+            When(machine.AddAnyStateTransition(off), Check(Enabled, IfNot));
+
+            // Base can see FootLock before FX runs. Keep the upcoming anchor
+            // aligned while free, then latch once even on a pre-locked start.
+            for (int d = 0; d < 4; d++)
+            {
+                var free = machine.AddState($"Free {d}");
+                Drive(free, Set(AnchorDirection, d));
+                When(machine.AddAnyStateTransition(free), Check(Local, If), Check(Enabled, If),
+                    Check(FootLock, IfNot), Check(Direction, AnimatorConditionMode.Equals, d));
+            }
+            var held = machine.AddState("Locked");
+            Drive(held, new Parameter { name = AnchorDirection, type = Change.Copy, source = Direction });
+            When(machine.AddAnyStateTransition(held), Check(Local, If), Check(Enabled, If), Check(FootLock, If));
+        }
+
         static void References(AnimatorController fx, SleepSensors sensors, PoseSample[,] samples, bool correction)
         {
             var machine = Layer(fx, "Calibration");
             var off = machine.AddState("Off");
             off.motion = sensors.Reference(samples[0, 0], false);
             When(machine.AddAnyStateTransition(off), Check(Enabled, IfNot));
-            if (!correction)
-            {
-                var on = machine.AddState("On");
-                on.motion = sensors.Reference(samples[0, 0], true);
-                Go(off, on, Check(Local, If), Check(Enabled, If));
-                return;
-            }
+            var on = machine.AddState("On");
+            on.motion = sensors.Reference(samples[0, 0], true);
+            var activate = When(machine.AddAnyStateTransition(on), Check(Local, If), Check(Enabled, If));
+            if (!correction) return;
+            activate.AddCondition(IfNot, 0, FootLock);
+
+            // Only a locked pose needs a correction target. Rotate both its
+            // expected offset and head rotation by the captured quarter-turn.
             for (int p = 0; p < samples.GetLength(0); p++)
             for (int d = 0; d < 4; d++)
+            for (int anchor = 0; anchor < 4; anchor++)
             {
-                var state = machine.AddState($"Reference {p}-{d}");
-                state.motion = sensors.Reference(samples[p, d], true);
+                var state = machine.AddState($"Reference {p}-{d}-{anchor}");
+                state.motion = sensors.Reference(samples[p, d], true, anchor);
                 Drive(state, Set(NewPose, 1));
                 When(machine.AddAnyStateTransition(state), Check(Local, If), Check(Enabled, If),
+                    Check(FootLock, If), Check(AnchorDirection, AnimatorConditionMode.Equals, anchor),
                     Check(Preset, AnimatorConditionMode.Equals, p), Check(Direction, AnimatorConditionMode.Equals, d));
             }
-        }
-
-        static void Heading(AnimatorController fx)
-        {
-            var machine = Layer(fx, "Heading");
-            var idle = machine.AddState("Off");
-            var follow = machine.AddState("Sample axis");
-            var repeat = machine.AddState("Refresh axis");
-            var raised = machine.AddState("Upright");
-            var held = machine.AddState("Fixed axis");
-            When(machine.AddAnyStateTransition(idle), Check(Enabled, IfNot));
-
-            Parameter Axis(string target, string sensor) => new()
-            {
-                name = target, type = Change.Copy, source = sensor, convertRange = true,
-                sourceMin = .5f - 1 / SleepSensors.DirectionSpan, sourceMax = .5f + 1 / SleepSensors.DirectionSpan,
-                destMin = -1, destMax = 1
-            };
-            var upright = Check(SleepSensors.Crown, Greater, Upright);
-            var locked = Check(FootLock, If);
-            Go(idle, raised, Check(Local, If), Check(Enabled, If), upright);
-            Go(idle, follow, Check(Local, If), Check(Enabled, If),
-                Check(SleepSensors.AxisX, Greater, Valid), Check(SleepSensors.AxisZ, Greater, Valid));
-            foreach (var state in new[] { follow, repeat })
-            {
-                Drive(state, Axis(HeadingX, SleepSensors.AxisX), Axis(HeadingZ, SleepSensors.AxisZ));
-                Go(state, held, locked);
-                Go(state, raised, upright);
-                Go(state, idle, Check(SleepSensors.AxisX, Less, Valid));
-                Go(state, idle, Check(SleepSensors.AxisZ, Less, Valid));
-            }
-            After(fx, follow, repeat, 1f / 30);
-            After(fx, repeat, follow, 1f / 30);
-            Drive(raised, Set(HeadingX, 0), Set(HeadingZ, 1));
-            Go(raised, held, locked);
-            // Avoid toggling headings as the user hovers at the upright boundary.
-            Go(raised, idle, Check(SleepSensors.Crown, Less, .5f + Mathf.Cos(45 * Mathf.Deg2Rad) / SleepSensors.DirectionSpan));
-            Go(held, idle, Check(FootLock, IfNot));
         }
 
         static void Heights(AnimatorController fx, PoseSample[,] samples, SleepPoseSettings settings)

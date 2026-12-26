@@ -25,7 +25,7 @@ namespace Solris.SleepPose
                     useCustomLerpDuration = type == ParameterSyncType.Float,
                     customLerpDuration = name switch
                     {
-                        FreeHeight or HeadingX or HeadingZ => .05f,
+                        FreeHeight => .05f,
                         AnchorX or AnchorZ => settings.blendTime,
                         _ => 0
                     }
@@ -50,13 +50,12 @@ namespace Solris.SleepPose
                 Define(Correcting, ParameterSyncType.Bool);
             }
             Define(Direction, ParameterSyncType.Int, bits: 2);
+            Define(AnchorDirection, ParameterSyncType.Int, bits: 2);
             Define(SelectDirection, ParameterSyncType.Int, local: true);
             Define(SelectPreset, ParameterSyncType.Int, local: true);
             int width = Mathf.Max(2, Mathf.CeilToInt(Mathf.Log(settings.presets.Count, 2)));
             Define(Preset, ParameterSyncType.Int, settings.initialPreset, width);
             Define(FreeHeight, ParameterSyncType.Float, .35f, unsigned: true);
-            Define(HeadingX, ParameterSyncType.Float);
-            Define(HeadingZ, ParameterSyncType.Float, 1);
             Define(Height, ParameterSyncType.Float, .3f, unsigned: true);
             if (useX) Define(AnchorX, ParameterSyncType.Float);
             Define(AnchorZ, ParameterSyncType.Float, .5f);

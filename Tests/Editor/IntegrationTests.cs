@@ -51,6 +51,28 @@ namespace Solris.SleepPose.Tests
         }
 
         [Test]
+        public void FourPresetMenuUsesTwoBitsForTheAnchorAndThirtyFourInTotal()
+        {
+            var settings = avatar.AddComponent<SleepPoseSettings>();
+            for (int i = 0; i < 4; i++) settings.presets.Add(ScriptableObject.CreateInstance<SleepPreset>());
+            SleepMenu.Install(settings, controller, false);
+            try
+            {
+                var synced = avatar.GetComponent<ModularAvatarParameters>().parameters.Where(p => !p.localOnly).ToArray();
+                var anchor = synced.Single(p => p.nameOrPrefix == AnchorDirection);
+                Assert.AreEqual(ParameterSyncType.Int, anchor.syncType);
+                Assert.AreEqual(2, anchor.bitWidth);
+                Assert.IsFalse(anchor.saved);
+                Assert.AreEqual(34, synced.Sum(p => p.syncType == ParameterSyncType.Bool ? 1 : p.bitWidth));
+            }
+            finally
+            {
+                DestroyMenu(avatar.GetComponent<ModularAvatarMenuInstaller>().menuToAppend);
+                foreach (var preset in settings.presets) Object.DestroyImmediate(preset);
+            }
+        }
+
+        [Test]
         public void PresetPagesReserveZeroForReleaseAndFitEightControls()
         {
             var settings = avatar.AddComponent<SleepPoseSettings>();

@@ -78,7 +78,10 @@ namespace Solris.SleepPose.Tests
             if (target != animator || driver.localOnly && !target.GetBool("IsLocal")) return;
             foreach (var p in driver.parameters)
             {
-                float value = p.type == VRC_AvatarParameterDriver.ChangeType.Copy ? target.GetFloat(p.source) : p.value;
+                float value = p.value;
+                if (p.type == VRC_AvatarParameterDriver.ChangeType.Copy)
+                    value = fx.parameters.Single(parameter => parameter.name == p.source).type == AnimatorControllerParameterType.Int
+                        ? target.GetInteger(p.source) : target.GetFloat(p.source);
                 if (p.convertRange)
                     value = Mathf.Lerp(p.destMin, p.destMax, Mathf.InverseLerp(p.sourceMin, p.sourceMax, value));
                 switch (fx.parameters.Single(parameter => parameter.name == p.name).type)
@@ -164,9 +167,7 @@ namespace Solris.SleepPose.Tests
             Tick(.5f);
             Assert.AreEqual(expected, animator.GetInteger(Direction));
             Assert.That(animator.GetFloat(FreeHeight), Is.EqualTo(.4f).Within(.0001f));
-            var axis = Quaternion.Euler(pitch, 0, roll) * Vector3.down;
-            Assert.That(animator.GetFloat(HeadingX), Is.EqualTo(axis.x).Within(.0001f));
-            Assert.That(animator.GetFloat(HeadingZ), Is.EqualTo(axis.z).Within(.0001f));
+            Assert.AreEqual(expected, animator.GetInteger(AnchorDirection));
         }
 
         [TestCase(1, false)]
@@ -179,8 +180,7 @@ namespace Solris.SleepPose.Tests
             SampleHead(Vector3.zero, Vector3.zero);
             Tick(.15f);
             Assert.AreEqual(0, animator.GetInteger(Direction));
-            Assert.That(animator.GetFloat(HeadingX), Is.EqualTo(0).Within(.001f));
-            if (!locked) Assert.That(animator.GetFloat(HeadingZ), Is.EqualTo(1).Within(.001f));
+            Assert.AreEqual(locked ? direction : 0, animator.GetInteger(AnchorDirection));
         }
 
         [TestCase(90, 1)]
@@ -192,12 +192,9 @@ namespace Solris.SleepPose.Tests
             Assert.AreEqual(direction, animator.GetInteger(Direction));
             animator.SetFloat(SleepSensors.Ear, .5f);
             animator.SetFloat(SleepSensors.Face, .95f);
-            animator.SetFloat(SleepSensors.AxisX, .5f);
-            animator.SetFloat(SleepSensors.AxisZ, .5f + 1 / SleepSensors.DirectionSpan);
             Tick(.15f);
             Assert.AreEqual(0, animator.GetInteger(Direction));
-            Assert.That(animator.GetFloat(HeadingX), Is.EqualTo(0).Within(.001f));
-            Assert.That(animator.GetFloat(HeadingZ), Is.EqualTo(1).Within(.001f));
+            Assert.AreEqual(0, animator.GetInteger(AnchorDirection));
         }
 
         [Test]
@@ -210,8 +207,6 @@ namespace Solris.SleepPose.Tests
             var height = animator.GetFloat(Height);
             Assert.That(animator.GetFloat(AnchorZ), Is.EqualTo(.45f).Within(.001f));
             animator.SetFloat(SleepControls.LiveHeight, .8f);
-            animator.SetFloat(SleepSensors.AxisX, .5f);
-            animator.SetFloat(SleepSensors.AxisZ, .95f);
             animator.SetInteger(SelectPreset, 2);
             Tick(.2f);
             animator.SetInteger(SelectPreset, 0);
@@ -222,8 +217,53 @@ namespace Solris.SleepPose.Tests
             Assert.AreEqual(0, animator.GetInteger(Direction));
             Assert.That(animator.GetFloat(AnchorZ), Is.EqualTo(.35f).Within(.001f));
             Assert.AreEqual(height, animator.GetFloat(Height));
-            Assert.That(animator.GetFloat(HeadingX), Is.EqualTo(1).Within(.001f));
-            Assert.That(animator.GetFloat(HeadingZ), Is.EqualTo(0).Within(.001f));
+            Assert.AreEqual(1, animator.GetInteger(AnchorDirection));
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        public void LockedDirectionRotatesCorrectionReferenceAndRecapturesOnRelock(int start)
+        {
+            animator.SetInteger(Direction, start);
+            Tick(.1f);
+            Assert.AreEqual(start, animator.GetInteger(AnchorDirection));
+            animator.SetBool(FootLock, true);
+            Tick(.1f);
+            var next = (start + 1) % 4;
+            animator.SetInteger(Direction, next);
+            Tick(.2f);
+            Assert.AreEqual(start, animator.GetInteger(AnchorDirection));
+            var targets = sensors.root.GetComponentsInChildren<Transform>();
+            var offset = targets.Single(t => t.name == "Expected offset");
+            var rotation = targets.Single(t => t.name == "Expected rotation");
+            var yaw = Quaternion.Euler(0, start * 90, 0);
+            Assert.That(Quaternion.Angle(rotation.localRotation, yaw), Is.LessThan(.1f));
+            Assert.That(Vector3.Distance(offset.localPosition, yaw * new Vector3(0, .1f, -.4f)), Is.LessThan(.001f));
+            animator.SetBool(FootLock, false);
+            Tick(.1f);
+            animator.SetBool(FootLock, true);
+            Tick(.1f);
+            animator.SetInteger(Direction, start);
+            Tick(.1f);
+            Assert.AreEqual(next, animator.GetInteger(AnchorDirection));
+        }
+
+        [Test]
+        public void StartingLockedCapturesDirectionEvenWhenHeadHeightIsMissing()
+        {
+            animator.SetBool(Enabled, false);
+            Tick(.1f);
+            animator.SetBool(FootLock, true);
+            animator.SetFloat(SleepControls.LiveHeight, 0);
+            animator.SetInteger(Direction, 3);
+            animator.SetBool(Enabled, true);
+            Tick(.1f);
+            animator.SetInteger(Direction, 1);
+            animator.SetFloat(SleepControls.LiveHeight, .6f);
+            Tick(.2f);
+            Assert.AreEqual(3, animator.GetInteger(AnchorDirection));
         }
 
         [Test]

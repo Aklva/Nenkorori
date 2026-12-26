@@ -17,9 +17,6 @@ namespace Solris.SleepPose
         internal const string LiveHeight = "SleepPose/LiveHeight";
         const string Local = "IsLocal", NewPose = "SleepPose/NewPose", Rolling = "SleepPose/Rolling";
         const float Valid = .001f;
-        // Crown inside a 40 degree cone around vertical. This cannot overlap
-        // either side sector, even at the smallest configurable roll angle.
-        static readonly float Upright = .5f + Mathf.Cos(40 * Mathf.Deg2Rad) / SleepSensors.DirectionSpan;
 
         internal static void Build(AnimatorController controller, Animator avatar, SleepPoseSettings settings,
             PoseSample[,] samples)
@@ -259,26 +256,44 @@ namespace Solris.SleepPose
             foreach (string key in new[] { Enabled, AutoRoll })
                 When(machine.AddAnyStateTransition(idle), Check(key, IfNot));
             When(machine.AddAnyStateTransition(idle), Check(Correcting, If));
-            float threshold = Mathf.Sin(settings.rollAngle * Mathf.Deg2Rad) / SleepSensors.DirectionSpan;
-            void Detect(int d, string key, float boundary, bool positive)
+            void Detect(int d, string label, params AnimatorCondition[] bounds)
             {
-                var label = key == SleepSensors.Crown ? "upright" : d.ToString();
                 var candidate = machine.AddState("Turning " + label);
                 var commit = machine.AddState("Turned " + label);
                 Drive(candidate, Set(Rolling, 1));
                 Drive(commit, Set(Direction, d));
-                Go(idle, candidate, Check(Local, If), Check(Enabled, If), Check(AutoRoll, If), Check(Correcting, IfNot),
-                    Check(Direction, NotEqual, d), Check(key, Greater, Valid), Check(key, positive ? Greater : Less, boundary));
-                Go(candidate, idle, Check(key, Less, Valid));
-                Go(candidate, idle, Check(key, positive ? Less : Greater, boundary));
+                var enter = Go(idle, candidate, Check(Local, If), Check(Enabled, If), Check(AutoRoll, If),
+                    Check(Correcting, IfNot), Check(Direction, NotEqual, d));
+                // Every bound must hold throughout the dwell time.
+                foreach (var bound in bounds)
+                {
+                    // Unity only has strict comparisons. Include the configured
+                    // angle even when its sensor projection is rounded to float.
+                    var limit = bound.threshold + (bound.mode == Greater ? -1e-6f : 1e-6f);
+                    enter.AddCondition(bound.mode, limit, bound.parameter);
+                    Go(candidate, idle, Check(bound.parameter, bound.mode == Greater ? Less : Greater, limit));
+                }
                 After(fx, candidate, commit, settings.rollDelay);
                 Go(commit, idle, Check(Rolling, If));
             }
-            Detect(0, SleepSensors.Crown, Upright, true);
-            Detect(0, SleepSensors.Face, .5f + threshold, true);
-            Detect(1, SleepSensors.Ear, .5f + threshold, true);
-            Detect(2, SleepSensors.Face, .5f - threshold, false);
-            Detect(3, SleepSensors.Ear, .5f - threshold, false);
+
+            // A shallow downward gaze can also have an upright crown. Leave a
+            // gap between entry and release so held poses cannot alternate.
+            static float Projection(float degrees) =>
+                .5f + Mathf.Sin(degrees * Mathf.Deg2Rad) / SleepSensors.DirectionSpan;
+            float release = Mathf.Max(2, settings.proneAngle - 5);
+            float sideRelease = settings.rollAngle - 5;
+            // The crown is within 40 degrees of vertical.
+            Detect(0, "upright", Check(SleepSensors.Crown, Greater, Projection(90 - 40)),
+                Check(SleepSensors.Face, Greater, Projection(-release)));
+            Detect(0, "back", Check(SleepSensors.Face, Greater, Projection(settings.backAngle)));
+            Detect(1, "left", Check(SleepSensors.Ear, Greater, Projection(settings.rollAngle)));
+            Detect(3, "right", Check(SleepSensors.Ear, Greater, Valid),
+                Check(SleepSensors.Ear, Less, Projection(-settings.rollAngle)));
+            Detect(2, "prone", Check(SleepSensors.Face, Greater, Valid),
+                Check(SleepSensors.Face, Less, Projection(-settings.proneAngle)),
+                Check(SleepSensors.Ear, Greater, Projection(-sideRelease)),
+                Check(SleepSensors.Ear, Less, Projection(sideRelease)));
         }
 
         static void Correction(AnimatorController fx, SleepPoseSettings settings)

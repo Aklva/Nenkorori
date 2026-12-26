@@ -129,7 +129,10 @@ namespace Solris.SleepPose
             showRoll = EditorGUILayout.BeginFoldoutHeaderGroup(showRoll, "自動寝返り");
             if (showRoll)
             {
-                Field("rollAngle", "切り替え角度（°）");
+                Field("rollAngle", "横向き・耳の傾き（°）");
+                Field("backAngle", "仰向け・顔の上向き（°）");
+                Field("proneAngle", "うつ伏せ・顔の下向き（°）");
+                EditorGUILayout.HelpBox("水平からの角度です。横向きが早いときは耳の角度を大きく、うつ伏せになりにくいときは顔の下向き角度を小さくします。", MessageType.Info);
                 Field("rollDelay", "確定までの時間（秒）");
                 Field("blendTime", "遷移時間（秒）");
             }

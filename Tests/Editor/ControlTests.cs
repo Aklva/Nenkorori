@@ -1,6 +1,7 @@
 using System.Linq;
 using nadena.dev.modular_avatar.core;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
 using VRC.Dynamics;
@@ -183,6 +184,80 @@ namespace Solris.SleepPose.Tests
             Assert.AreEqual(locked ? direction : 0, animator.GetInteger(AnchorDirection));
         }
 
+        [TestCase(54, 0)]
+        [TestCase(-54, 0)]
+        [TestCase(60, 1)]
+        [TestCase(-60, 3)]
+        [TestCase(61, 1)]
+        [TestCase(-61, 3)]
+        public void SideEntryWaitsForTheEarToPassSixtyDegrees(float tilt, int expected)
+        {
+            var rotation = Quaternion.AngleAxis(tilt, Vector3.forward) * Quaternion.Euler(-90, 0, 0);
+            SampleHead(Vector3.zero, rotation.eulerAngles);
+            Tick(.3f);
+            Assert.AreEqual(expected, animator.GetInteger(Direction));
+        }
+
+        [TestCase(14, 0, 0)]
+        [TestCase(15, 0, 2)]
+        [TestCase(16, 0, 2)]
+        [TestCase(20, 0, 2)]
+        [TestCase(20, 90, 1)]
+        [TestCase(20, -90, 3)]
+        public void ShallowDownwardGazeSelectsProneUnlessOnEitherSide(float pitch, float roll, int expected)
+        {
+            SampleHead(Vector3.zero, new Vector3(pitch, 0, roll));
+            Tick(.2f);
+            for (int i = 0; i < 20; i++)
+            {
+                Assert.AreEqual(expected, animator.GetInteger(Direction), "sample " + i);
+                Tick(.05f);
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ProneAndUprightHaveSeparateEntryAndReleaseAngles(bool locked)
+        {
+            void LookDown(float pitch)
+            {
+                animator.SetFloat(SleepSensors.Face, .5f - Mathf.Sin(pitch * Mathf.Deg2Rad) / SleepSensors.DirectionSpan);
+                animator.SetFloat(SleepSensors.Crown, .5f + Mathf.Cos(pitch * Mathf.Deg2Rad) / SleepSensors.DirectionSpan);
+                Tick(.2f);
+            }
+            animator.SetBool(FootLock, locked);
+            LookDown(12);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
+            LookDown(20);
+            Assert.AreEqual(2, animator.GetInteger(Direction));
+            LookDown(12);
+            Assert.AreEqual(2, animator.GetInteger(Direction));
+            LookDown(8);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
+        }
+
+        [Test]
+        public void LostOrOverlappingSignalsCancelPendingProne()
+        {
+            animator.SetFloat(SleepSensors.Face, .34f);
+            Tick(.033f);
+            animator.SetFloat(SleepSensors.Ear, .93f);
+            for (int i = 0; i < 15; i++)
+            {
+                Tick(1f / 60);
+                Assert.AreNotEqual(2, animator.GetInteger(Direction));
+            }
+            Assert.AreEqual(1, animator.GetInteger(Direction));
+            animator.SetFloat(SleepSensors.Ear, 0);
+            Tick(.3f);
+            Assert.AreEqual(1, animator.GetInteger(Direction));
+            animator.SetFloat(SleepSensors.Face, 0);
+            animator.SetFloat(SleepSensors.Ear, .5f);
+            animator.SetFloat(SleepSensors.Crown, .94f);
+            Tick(.3f);
+            Assert.AreEqual(1, animator.GetInteger(Direction));
+        }
+
         [TestCase(90, 1)]
         [TestCase(-90, 3)]
         public void RollRespondsOnBothSidesAndReturnsToCenter(float roll, int direction)
@@ -195,6 +270,44 @@ namespace Solris.SleepPose.Tests
             Tick(.15f);
             Assert.AreEqual(0, animator.GetInteger(Direction));
             Assert.AreEqual(0, animator.GetInteger(AnchorDirection));
+        }
+
+        [Test]
+        public void CorrectedDefaultsDoNotTriggerAnotherDirection()
+        {
+            const string robot = "Packages/com.vrchat.avatars/Samples/Dynamics/Robot Avatar/Tutorial_Robot_Avatar_Dynamics_Demo_v1.fbx";
+            var root = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(robot));
+            var presets = SleepPoseSetup.Defaults(SleepPoseSetup.Catalog(null)).ToList();
+            try
+            {
+                var rig = root.GetComponent<Animator>();
+                rig.runtimeAnimatorController = null;
+                var head = rig.GetBoneTransform(HumanBodyBones.Head);
+                var face = Quaternion.Inverse(head.rotation) * root.transform.rotation;
+                foreach (var preset in presets)
+                for (int direction = 0; direction < 4; direction++)
+                {
+                    var clip = SleepMotion.Bake(rig, preset.poses[direction]);
+                    try
+                    {
+                        var q = SleepMotion.Measure(rig, clip).headRotation * face;
+                        void Project(string key, Vector3 axis) =>
+                            animator.SetFloat(key, .5f + (q * axis).y / SleepSensors.DirectionSpan);
+                        animator.SetInteger(Direction, direction);
+                        Project(SleepSensors.Face, Vector3.forward);
+                        Project(SleepSensors.Ear, Vector3.right);
+                        Project(SleepSensors.Crown, Vector3.up);
+                        Tick(.25f);
+                        Assert.AreEqual(direction, animator.GetInteger(Direction), $"{preset.displayName} {clip.name}");
+                    }
+                    finally { Object.DestroyImmediate(clip); }
+                }
+            }
+            finally
+            {
+                foreach (var preset in presets) Object.DestroyImmediate(preset);
+                Object.DestroyImmediate(root);
+            }
         }
 
         [Test]

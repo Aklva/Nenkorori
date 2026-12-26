@@ -1,6 +1,5 @@
 using System.Linq;
 using NUnit.Framework;
-using UnityEditor;
 using UnityEngine;
 
 namespace Solris.SleepPose.Tests
@@ -30,44 +29,6 @@ namespace Solris.SleepPose.Tests
             finally
             {
                 foreach (var preset in presets) Object.DestroyImmediate(preset);
-            }
-        }
-
-        [Test]
-        public void CorrectedDefaultsDoNotTriggerAnotherDirection()
-        {
-            const string robot = "Packages/com.vrchat.avatars/Samples/Dynamics/Robot Avatar/Tutorial_Robot_Avatar_Dynamics_Demo_v1.fbx";
-            var root = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(robot));
-            var presets = SleepPoseSetup.Defaults(SleepPoseSetup.Catalog(null)).ToList();
-            try
-            {
-                var animator = root.GetComponent<Animator>();
-                animator.runtimeAnimatorController = null;
-                var head = animator.GetBoneTransform(HumanBodyBones.Head);
-                var face = Quaternion.Inverse(head.rotation) * root.transform.rotation;
-                var angle = root.AddComponent<SleepPoseSettings>().rollAngle;
-                var threshold = Mathf.Sin(angle * Mathf.Deg2Rad);
-                foreach (var preset in presets)
-                for (int direction = 0; direction < 4; direction++)
-                {
-                    var clip = SleepMotion.Bake(animator, preset.poses[direction]);
-                    try
-                    {
-                        var q = SleepMotion.Measure(animator, clip).headRotation * face;
-                        float forward = (q * Vector3.forward).y;
-                        float right = (q * Vector3.right).y;
-                        float[] projections = { forward, right, -forward, -right };
-                        for (int other = 0; other < 4; other++)
-                            if (direction != other)
-                                Assert.That(projections[other], Is.LessThan(threshold), $"{preset.displayName} {clip.name} → {other}");
-                    }
-                    finally { Object.DestroyImmediate(clip); }
-                }
-            }
-            finally
-            {
-                foreach (var preset in presets) Object.DestroyImmediate(preset);
-                Object.DestroyImmediate(root);
             }
         }
 

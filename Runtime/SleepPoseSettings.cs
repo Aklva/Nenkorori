@@ -11,7 +11,9 @@ namespace Solris.SleepPose
         public List<SleepPreset> presets = new();
         public int initialPreset;
 
-        [Range(46, 75)] public float rollAngle = 48;
+        [Range(46, 80)] public float rollAngle = 60;
+        [Range(46, 80)] public float backAngle = 48;
+        [Range(5, 75)] public float proneAngle = 15;
         [Min(0)] public float rollDelay = .05f;
         [Min(0)] public float blendTime = .22f;
 

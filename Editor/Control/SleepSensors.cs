@@ -13,6 +13,7 @@ namespace Solris.SleepPose
         internal const string Face = "SleepPose/FaceUp", Ear = "SleepPose/RightEarUp";
         internal const string Crown = "SleepPose/CrownUp";
         internal const string RootX = "SleepPose/RootX", RootZ = "SleepPose/RootZ";
+        internal const string CrownAlongBed = "SleepPose/CrownAlongBed";
         internal const string Pitch = "SleepPose/Pitch";
         internal static readonly string[] Position = { "SleepPose/X", "SleepPose/Y", "SleepPose/Z" };
         internal static readonly string[] Limits =
@@ -48,14 +49,15 @@ namespace Solris.SleepPose
             var crown = Sender(face, Vector3.up * Arm);
             Receiver(center, crown, Crown, Vector3.up, Arm * DirectionSpan);
 
-            // Freeze just the reference rotation. Both ends translate with the
-            // avatar, so walking or recentering position cannot change the yaw.
+            // Share the head position so root yaw and the crown can both be
+            // measured against the same frozen rotation, without translation.
             headingSource = Child(probes, "Bed axis");
-            headingReference = Child(probes, "Heading reference");
+            headingReference = Child(center, "Heading reference");
             FollowRotation(headingReference, headingSource);
-            var facing = Sender(probes, Vector3.forward * Arm);
+            var facing = Sender(center, Vector3.forward * Arm);
             Receiver(headingReference, facing, RootX, Vector3.right, Arm * DirectionSpan);
             Receiver(headingReference, facing, RootZ, Vector3.forward, Arm * DirectionSpan);
+            Receiver(headingReference, crown, CrownAlongBed, Vector3.back, Arm * DirectionSpan);
             if (!settings.autoCorrection) return;
 
             expectedOffset = Child(Follow(probes, hips), "Expected offset");

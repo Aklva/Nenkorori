@@ -302,7 +302,7 @@ namespace Solris.SleepPose
             // Only a deliberate start may choose an initial pose by head alone.
             // On reset or unlock, retain the pose and reacquire its world axis.
             var head = new[] { SleepSensors.Face, SleepSensors.Ear, SleepSensors.Crown };
-            var inputs = head.Concat(new[] { SleepSensors.RootX, SleepSensors.RootZ }).ToArray();
+            var inputs = head.Concat(new[] { SleepSensors.RootX, SleepSensors.RootZ, SleepSensors.CrownAlongBed }).ToArray();
             foreach (var state in new[] { off, lost })
             foreach (var tracking in new[] { Check("VRMode", AnimatorConditionMode.Equals, 0), Check("TrackingType", Greater, 2) })
             {
@@ -322,17 +322,22 @@ namespace Solris.SleepPose
             After(fx, start, align, settings.rollDelay + .12f);
             After(fx, align, watch, .1f);
 
-            // Snap turns, changes of bed direction and recentering move the
-            // reference instead of changing pose. Never interrupt a valid dwell.
-            // Allow a slow roll to cross the diagonal before timing a mismatch.
+            // In three-point tracking the root can turn long before the ear
+            // reaches its threshold. A roll keeps the crown pointing along
+            // the bed. A snap turn rotates the crown and the root together.
+            var onAxis = Check(SleepSensors.CrownAlongBed, Greater,
+                .5f + Mathf.Cos(40 * Mathf.Deg2Rad) / SleepSensors.DirectionSpan);
+            var offAxis = Opposite(onAxis);
             var between = Enumerable.Range(0, 4).Select(d => Opposite(Facing(d))).ToArray();
-            Go(watch, diagonal, between);
+            Go(watch, diagonal, between.Append(offAxis).ToArray());
+            Go(diagonal, watch, onAxis);
+            Go(mismatch, watch, onAxis);
             Go(mismatch, diagonal, between);
             Go(mismatch, watch, Check(Rolling, If));
             for (int d = 0; d < 4; d++)
             {
                 Go(diagonal, watch, Facing(d));
-                Go(watch, mismatch, Check(Direction, NotEqual, d), Facing(d), Check(Rolling, IfNot));
+                Go(watch, mismatch, Check(Direction, NotEqual, d), Facing(d), offAxis, Check(Rolling, IfNot));
                 Go(mismatch, watch, Check(Direction, AnimatorConditionMode.Equals, d), Facing(d));
             }
             After(fx, diagonal, align, 1.2f);

@@ -20,6 +20,7 @@ namespace Solris.SleepPose.Tests
         SleepSensors sensors;
         Animator animator;
         AnimatorController controller, fx;
+        ContactManager contacts, previousContacts;
 
         [SetUp]
         public void Create()
@@ -69,6 +70,11 @@ namespace Solris.SleepPose.Tests
         public void Dispose()
         {
             VRC_AvatarParameterDriver.OnApplySettings -= Apply;
+            if (contacts)
+            {
+                contacts.Dispose();
+                ContactManager.Inst = previousContacts;
+            }
             foreach (var preset in settings.presets) Object.DestroyImmediate(preset);
             Object.DestroyImmediate(settings.gameObject);
             Object.DestroyImmediate(controller);
@@ -123,31 +129,27 @@ namespace Solris.SleepPose.Tests
 
         void ReadContacts()
         {
-            var previous = ContactManager.Inst;
-            var manager = settings.gameObject.AddComponent<ContactManager>();
-            ContactManager.Inst = manager;
-            try
+            // A contact registers once. Reuse its collision world across frames.
+            if (!contacts)
             {
-                manager.Init();
+                previousContacts = ContactManager.Inst;
+                contacts = settings.gameObject.AddComponent<ContactManager>();
+                ContactManager.Inst = contacts;
+                contacts.Init();
                 foreach (var contact in sensors.root.GetComponentsInChildren<ContactBase>())
                 {
                     contact.allowInit = true;
                     contact.Start();
                     contact.UpdateShape(false);
                 }
-                manager.collision.SyncShapesNow();
-                manager.collision.UpdateAndSchedule(.016f, true, default);
-                var senders = sensors.root.GetComponentsInChildren<VRCContactSender>();
-                foreach (var receiver in sensors.root.GetComponentsInChildren<VRCContactReceiver>())
-                {
-                    var sender = senders.Single(s => s.collisionTags[0] == receiver.collisionTags[0]);
-                    animator.SetFloat(receiver.parameter, receiver.CalculateProximity(sender));
-                }
             }
-            finally
+            contacts.collision.SyncShapesNow();
+            contacts.collision.UpdateAndSchedule(.016f, true, default);
+            var senders = sensors.root.GetComponentsInChildren<VRCContactSender>();
+            foreach (var receiver in sensors.root.GetComponentsInChildren<VRCContactReceiver>())
             {
-                manager.Dispose();
-                ContactManager.Inst = previous;
+                var sender = senders.Single(s => s.collisionTags[0] == receiver.collisionTags[0]);
+                animator.SetFloat(receiver.parameter, receiver.CalculateProximity(sender));
             }
         }
 
@@ -171,6 +173,37 @@ namespace Solris.SleepPose.Tests
             SetYaw(yaw);
             Tick(.15f);
             Assert.AreEqual(direction, animator.GetInteger(Direction));
+        }
+
+        [TestCase(1)]
+        [TestCase(-1)]
+        public void ThreePointRollKeepsTheTurnWhileTheHeadIsStillTilting(int sign)
+        {
+            animator.SetInteger("VRMode", 1);
+            animator.SetInteger("TrackingType", 3);
+            void Tilt(float degrees, float yaw, float seconds)
+            {
+                var face = Quaternion.AngleAxis(sign * degrees, Vector3.forward) * Quaternion.Euler(-90, 0, 0);
+                var relative = Quaternion.AngleAxis(sign * yaw, Vector3.up) * face;
+                SampleHead(Vector3.zero, relative.eulerAngles, -sign * yaw);
+                Assert.That(animator.GetFloat(SleepSensors.CrownAlongBed), Is.GreaterThan(.95f));
+                Assert.That(animator.GetFloat(SleepSensors.Ear),
+                    Is.EqualTo(.5f + sign * Mathf.Sin(degrees * Mathf.Deg2Rad) / SleepSensors.DirectionSpan).Within(.001f));
+                for (int i = 0; i < Mathf.RoundToInt(seconds * 60); i++)
+                {
+                    Tick(1f / 60);
+                    Assert.IsTrue(Heading.FreezeToWorld, $"lost the reference at tilt {degrees}, yaw {yaw}");
+                }
+            }
+            Tilt(0, 0, .3f);
+            Tilt(10, 90, .6f);
+            Tilt(50, 90, .6f);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
+            Tilt(68, 90, .2f);
+            Assert.AreEqual(sign == 1 ? 1 : 3, animator.GetInteger(Direction));
+            Tilt(50, 0, .6f);
+            Tilt(10, 0, .2f);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
         }
 
         [TestCase(1)]
@@ -203,12 +236,19 @@ namespace Solris.SleepPose.Tests
             Tick(.1f);
             Assert.IsTrue(Heading.FreezeToWorld);
             SetYaw(-90 * direction + change);
+            if (direction == 0)
+            {
+                // A snap rotates the head and avatar together, preserving local head rotation.
+                SampleHead(Vector3.zero, new Vector3(-90, 0, 0), change);
+                Assert.That(animator.GetFloat(SleepSensors.CrownAlongBed), Is.LessThan(.84f));
+            }
             Tick(change == 45 ? 1.25f : .4f);
             Assert.IsFalse(Heading.FreezeToWorld);
             Assert.AreEqual(direction, animator.GetInteger(Direction));
             Assert.That(Quaternion.Angle(Heading.Sources[0].SourceTransform.localRotation, SleepBody.Yaw(direction)),
                 Is.LessThan(.1f));
             SetYaw(-90 * direction);
+            animator.SetFloat(SleepSensors.Face, .5f);
             Tick(.3f);
             Assert.IsTrue(Heading.FreezeToWorld);
             animator.SetFloat(SleepSensors.Ear, direction == 3 ? .94f : .06f);
@@ -223,6 +263,7 @@ namespace Solris.SleepPose.Tests
         [TestCase("TrackingType")]
         [TestCase(SleepSensors.RootX)]
         [TestCase(SleepSensors.RootZ)]
+        [TestCase(SleepSensors.CrownAlongBed)]
         [TestCase(SleepSensors.Face)]
         public void TrackingLossCancelsDwellAndDoesNotReselectPose(string signal)
         {
@@ -240,6 +281,7 @@ namespace Solris.SleepPose.Tests
             animator.SetInteger("TrackingType", 3);
             animator.SetBool("AFK", false);
             animator.SetFloat(SleepSensors.Face, .5f);
+            animator.SetFloat(SleepSensors.CrownAlongBed, .95f);
             SetYaw(0);
             Tick(.4f);
             Assert.AreEqual(0, animator.GetInteger(Direction));

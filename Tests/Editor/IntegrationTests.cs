@@ -1,4 +1,5 @@
 using System.Linq;
+using jp.unisakistudio.posingsystem;
 using nadena.dev.modular_avatar.core;
 using NUnit.Framework;
 using UnityEditor.Animations;
@@ -48,6 +49,52 @@ namespace Solris.SleepPose.Tests
                 Assert.AreEqual(1, avatar.transform.childCount);
             }
             finally { Object.DestroyImmediate(copy); }
+        }
+
+        [Test]
+        public void WeakBreathingOnlyRunsInSleepWhenPosingBreathingIsMissing()
+        {
+            Assert.IsFalse(KawaiiIntegration.ConfigureBreathing(avatar.transform, new PosingSystem[0]));
+            var merge = avatar.GetComponentInChildren<ModularAvatarMergeAnimator>();
+            Assert.AreEqual(VRC.SDK3.Avatars.Components.VRCAvatarDescriptor.AnimLayerType.Additive, merge.layerType);
+            var breathing = (AnimatorController)merge.animator;
+            var layer = breathing.layers.Single();
+            Assert.AreEqual(AnimatorLayerBlendingMode.Additive, layer.blendingMode);
+            var off = layer.stateMachine.defaultState;
+            var on = off.transitions.Single().destinationState;
+            Assert.IsTrue(on.motion && on.motion.isLooping);
+            Assert.AreEqual(Enabled, off.transitions.Single().conditions.Single().parameter);
+            Assert.AreEqual(AnimatorConditionMode.IfNot, on.transitions.Single().conditions.Single().mode);
+            Assert.AreEqual(1, breathing.parameters.Length);
+            Object.DestroyImmediate(breathing);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void PosingBreathingUsesItsOwnSleepClipAndRespectsItsSwitch(bool toggle)
+        {
+            var system = avatar.AddComponent<PosingSystem>();
+            system.features.breathing = system.additiveBreathing.enabled = true;
+            Assert.IsTrue(KawaiiIntegration.ConfigureBreathing(avatar.transform, new[] { system }));
+            Assert.IsNull(avatar.GetComponentInChildren<ModularAvatarMergeAnimator>());
+            controller.AddLayer("USSPS_AdditiveBreathing");
+            var machine = controller.layers[0].stateMachine;
+            var standing = machine.AddState("Standing");
+            var sleep = machine.AddState("SitSleep");
+            if (toggle)
+            {
+                controller.AddParameter("USSPS_Breathing", AnimatorControllerParameterType.Bool);
+                var disabled = machine.AddAnyStateTransition(machine.AddState("BreathingOff"));
+                disabled.AddCondition(AnimatorConditionMode.IfNot, 0, "USSPS_Breathing");
+            }
+            var normal = machine.AddAnyStateTransition(standing);
+            if (toggle) normal.AddCondition(AnimatorConditionMode.If, 0, "USSPS_Breathing");
+            KawaiiIntegration.UseSleepingBreath(controller);
+            var enter = machine.anyStateTransitions.Single(t => t.destinationState == sleep);
+            Assert.That(enter.conditions.Any(c => c.parameter == Enabled && c.mode == AnimatorConditionMode.If));
+            Assert.That(enter.conditions.Any(c => c.parameter == "USSPS_Breathing"), Is.EqualTo(toggle));
+            Assert.That(normal.conditions.Any(c => c.parameter == Enabled && c.mode == AnimatorConditionMode.IfNot));
+            if (toggle) Assert.AreEqual(1, machine.anyStateTransitions[0].conditions.Length);
         }
 
         [Test]

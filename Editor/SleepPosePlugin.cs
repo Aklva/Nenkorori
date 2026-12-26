@@ -33,6 +33,7 @@ namespace Solris.SleepPose
         sealed class BuildState
         {
             public bool installed;
+            public bool usePosingBreathing;
         }
 
         static void Build(BuildContext context)
@@ -66,13 +67,14 @@ namespace Solris.SleepPose
                 probe.runtimeAnimatorController = null;
                 copy.SetActive(true);
                 stage.SetActive(true);
+                var neutralFace = SleepMotion.NeutralFace(probe);
                 for (int i = 0; i < settings.presets.Count; ++i)
                 for (int d = 0; d < 4; ++d)
                 {
                     var slot = settings.presets[i].poses[d];
                     adjusted.TryGetValue(slot.clip, out var source);
-                    if (source) adjustedCount++;
-                    var clip = clips[i, d] = SleepMotion.Bake(probe, slot, source);
+                    if (source.clip) adjustedCount++;
+                    var clip = clips[i, d] = SleepMotion.Bake(probe, slot, source.clip, source.side);
                     var sample = samples[i, d] = SleepMotion.Measure(probe, clip);
                     if (unit == 0) unit = SleepMotion.Unit(probe, clip, sample);
                     useX |= Mathf.Abs(sample.feet.x) > .001f;
@@ -80,9 +82,13 @@ namespace Solris.SleepPose
 
                 var controller = new AnimatorController { name = "SleepPose" };
                 SleepBody.Build(controller, settings, clips, samples, unit, useX);
+                SleepRoll.Build(controller, probe, clips, unit, settings.blendTime);
+                var state = context.GetState<BuildState>();
+                if (settings.breathing)
+                    state.usePosingBreathing = KawaiiIntegration.ConfigureBreathing(settings.transform, systems);
                 // Position tolerances are specified in metres at the uploaded avatar scale.
                 settings.positionTolerance /= animator.transform.lossyScale.y;
-                SleepControls.Build(controller, animator, settings, samples);
+                SleepControls.Build(controller, animator, settings, samples, neutralFace);
                 SleepMenu.Install(settings, controller, useX);
                 var merge = settings.gameObject.AddComponent<ModularAvatarMergeAnimator>();
                 merge.animator = controller;
@@ -90,7 +96,7 @@ namespace Solris.SleepPose
                 merge.layerPriority = 10000;
                 merge.pathMode = MergeAnimatorPathMode.Absolute;
                 Debug.Log($"[Sleep Pose] {settings.presets.Count} プリセットを生成しました。可愛いポーズの補正済みクリップは {adjustedCount}/{clips.Length} 枠です。");
-                context.GetState<BuildState>().installed = true;
+                state.installed = true;
                 Object.DestroyImmediate(settings);
             }
             finally
@@ -133,12 +139,14 @@ namespace Solris.SleepPose
 
         static void FinalizeControllers(BuildContext context)
         {
-            if (!context.GetState<BuildState>().installed) return;
+            var state = context.GetState<BuildState>();
+            if (!state.installed) return;
             var descriptor = context.AvatarRootObject.GetComponent<VRCAvatarDescriptor>();
             foreach (var layer in descriptor.baseAnimationLayers)
             {
-                if (layer.animatorController is AnimatorController controller && context.IsTemporaryAsset(controller))
-                    KawaiiIntegration.ReleaseLocksDuringSleep(controller);
+                if (!(layer.animatorController is AnimatorController controller) || !context.IsTemporaryAsset(controller)) continue;
+                KawaiiIntegration.ReleaseLocksDuringSleep(controller);
+                if (state.usePosingBreathing) KawaiiIntegration.UseSleepingBreath(controller);
             }
         }
     }

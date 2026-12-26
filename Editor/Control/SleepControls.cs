@@ -21,10 +21,10 @@ namespace Solris.SleepPose
         const float Valid = .001f;
 
         internal static void Build(AnimatorController controller, Animator avatar, SleepPoseSettings settings,
-            PoseSample[,] samples)
+            PoseSample[,] samples, Quaternion neutralFace)
         {
             var sensors = new SleepSensors(avatar.transform, avatar.GetBoneTransform(HumanBodyBones.Head),
-                avatar.GetBoneTransform(HumanBodyBones.Hips), settings);
+                avatar.GetBoneTransform(HumanBodyBones.Hips), settings, neutralFace);
             Build(controller, sensors, settings, samples);
         }
 

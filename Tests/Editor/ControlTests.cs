@@ -50,7 +50,7 @@ namespace Solris.SleepPose.Tests
                     head = new Vector3(0, .3f, 0), hips = new Vector3(0, .2f, .4f),
                     feet = new Vector3(0, .1f, .8f + .1f * d - .2f * p), headRotation = Quaternion.identity
                 };
-            sensors = new SleepSensors(avatar.transform, Bone("Head"), Bone("Hip"), settings);
+            sensors = new SleepSensors(avatar.transform, Bone("Head"), Bone("Hip"), settings, Quaternion.identity);
             controller = new AnimatorController();
             SleepControls.Build(controller, sensors, settings, samples);
             fx = (AnimatorController)sensors.root.GetComponent<ModularAvatarMergeAnimator>().animator;

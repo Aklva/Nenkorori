@@ -25,7 +25,7 @@ namespace Solris.SleepPose
         readonly Transform probes, headingSource, headingReference, expectedHead, expectedOffset;
         readonly Quaternion boneToFace;
 
-        internal SleepSensors(Transform avatar, Transform head, Transform hips, SleepPoseSettings settings)
+        internal SleepSensors(Transform avatar, Transform head, Transform hips, SleepPoseSettings settings, Quaternion neutralFace)
         {
             root = Child(avatar, "SleepPose Sensors");
             root.SetParent(settings.transform, true);
@@ -36,7 +36,7 @@ namespace Solris.SleepPose
             FollowRotation(rotation, head);
 
             // Neutral rig axes can differ from the positive Z facing direction.
-            boneToFace = Quaternion.Inverse(head.rotation) * avatar.rotation;
+            boneToFace = neutralFace;
             var face = Child(rotation, "Face");
             face.localRotation = boneToFace;
             var origin = Sender(center, Vector3.zero);

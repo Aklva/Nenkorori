@@ -15,6 +15,7 @@ namespace Solris.SleepPose
         PlayableGraph graph;
         AnimationMixerPlayable mixer;
         readonly AnimationClip[] motions = new AnimationClip[4];
+        readonly SleepRoll.Frame[] frames = new SleepRoll.Frame[4];
         float angle, yaw = 90, pitch = 24, zoom = 1, scale;
         int anchorDirection;
         bool playing, lockFeet, floor = true, markHead;
@@ -81,6 +82,13 @@ namespace Solris.SleepPose
                     var input = AnimationClipPlayable.Create(graph, motions[i]);
                     input.SetApplyFootIK(false);
                     graph.Connect(input, 0, mixer, i);
+                }
+                for (int i = 0; i < motions.Length; i++)
+                {
+                    mixer.SetInputWeight(i, 1);
+                    graph.Evaluate(0);
+                    frames[i] = new SleepRoll.Frame(animator);
+                    mixer.SetInputWeight(i, 0);
                 }
             }
             catch
@@ -169,8 +177,24 @@ namespace Solris.SleepPose
 
         void DrawAvatar(Rect rect)
         {
-            for (int i = 0; i < 4; i++) mixer.SetInputWeight(i, Weight(i, angle));
+            var stage = animator.transform.parent;
+            stage.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            var target = Vector3.zero;
+            float height = 0;
+            float other = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                float weight = Weight(i, angle);
+                mixer.SetInputWeight(i, weight);
+                target += weight * frames[i].Pivot(lockFeet);
+                height += weight * frames[i].lowest;
+                other += weight * frames[i].Pivot(!lockFeet).y;
+            }
             graph.Evaluate(0);
+            var pose = new SleepRoll.Frame(animator);
+            var pitchCorrection = pose.SupportTilt(height - target.y, other - target.y, lockFeet);
+            var shift = target - pitchCorrection * pose.Pivot(lockFeet);
+            stage.SetPositionAndRotation(animator.transform.TransformVector(shift), pitchCorrection);
             var camera = preview.camera;
             var rotation = Quaternion.Euler(pitch, yaw, 0);
             camera.orthographic = true;

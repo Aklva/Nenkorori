@@ -46,6 +46,7 @@ MonoBehaviour:
   m_EditorClassIdentifier:
   presets: []
   initialPreset: 0
+  breathing: 1
   rollAngle: 60
   backAngle: 48
   proneAngle: 15

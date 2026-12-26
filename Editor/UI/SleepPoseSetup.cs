@@ -57,7 +57,8 @@ namespace Solris.SleepPose
             foreach (var item in group.animations)
             {
                 if (item.animationClip is AnimationClip clip && clip)
-                    choices.Add(new Choice(clip, item.displayName, group.menuName, item.previewImage ? item.previewImage : item.icon));
+                    choices.Add(new Choice(clip, item.displayName, group.menuName, item.previewImage ? item.previewImage : item.icon,
+                        item.isRollover ? item.rolloverSideAnimation : null));
                 if (item.rolloverSideAnimation)
                     choices.Add(new Choice(item.rolloverSideAnimation, item.displayName + "の横向き", "寝返り用", null));
             }
@@ -66,13 +67,14 @@ namespace Solris.SleepPose
 
         internal sealed class Choice
         {
-            public readonly AnimationClip Clip;
+            public readonly AnimationClip Clip, Side;
             public readonly string Label, Group;
             public readonly Texture2D Thumbnail;
 
-            public Choice(AnimationClip clip, string label, string group, Texture2D thumbnail)
+            public Choice(AnimationClip clip, string label, string group, Texture2D thumbnail, AnimationClip side = null)
             {
                 Clip = clip;
+                Side = side;
                 Label = label;
                 Group = group;
                 Thumbnail = thumbnail;
@@ -82,24 +84,25 @@ namespace Solris.SleepPose
         // Clip names are stable across the localized and user-renamed pose menus.
         internal static IEnumerable<SleepPreset> Defaults(List<Choice> choices)
         {
-            AnimationClip Find(string name) => choices.Find(c => c.Clip.name == name)?.Clip;
-            SleepPreset Make(string name, string back, string left, string prone, string right = null)
+            Choice Find(string name) => choices.Find(c => c.Clip.name == name);
+            SleepPreset Make(string name, string back, string prone, string left = null, string right = null)
             {
                 var preset = ScriptableObject.CreateInstance<SleepPreset>();
                 preset.displayName = name;
-                preset.poses[0].clip = Find("SitSleepUp_" + back);
-                preset.poses[1].clip = Find(left);
-                preset.poses[2].clip = Find("SitSleepDown_" + prone);
-                preset.poses[3].clip = Find(right ?? left);
+                var center = Find("SitSleepUp_" + back);
+                preset.poses[0].clip = center?.Clip;
+                preset.poses[1].clip = left == null ? center?.Side : Find(left)?.Clip;
+                preset.poses[2].clip = Find("SitSleepDown_" + prone)?.Clip;
+                preset.poses[3].clip = right == null ? center?.Side : Find(right)?.Clip;
                 preset.poses[3].mirror = right == null;
                 return preset;
             }
             // Some prone clips rest the cheek on the ground. Keep their head
             // tilt out of the side-roll sector when tracking resumes.
-            yield return Make("標準", "Straight", "SleepRollSide_LeftSleep", "Gudari3");
-            yield return Make("リラックス", "Sleep", "SleepRollSide_Nap", "Ikidaore");
-            yield return Make("丸まり", "Hizatate", "SleepRollSide_Cat", "Uzukumari");
-            yield return Make("抱きつき", "Dakishime", "SitSleepUp_NekoLeft", "Huse", "SitSleepUp_NekoRight");
+            yield return Make("標準", "Straight", "Gudari3");
+            yield return Make("リラックス", "Sleep", "Ikidaore");
+            yield return Make("丸まり", "Hizatate", "Uzukumari");
+            yield return Make("抱きつき", "Dakishime", "Huse", "SitSleepUp_NekoLeft", "SitSleepUp_NekoRight");
         }
 
         internal static void AddDefaults(SleepPoseSettings settings, List<Choice> choices)

@@ -50,6 +50,36 @@ namespace Solris.SleepPose.Tests
         }
 
         [Test]
+        public void NeutralCalibrationIgnoresTheSceneHeadRotation()
+        {
+            var expected = SleepMotion.NeutralFace(avatar);
+            avatar.GetBoneTransform(HumanBodyBones.Head).Rotate(30, 15, 20);
+            Assert.That(Quaternion.Angle(expected, SleepMotion.NeutralFace(avatar)), Is.LessThan(.05f));
+        }
+
+        [Test]
+        public void AdjustedSidesUseBothEndsOfTheGeneratedRollWithoutDoubleMirroring()
+        {
+            var roll = Object.Instantiate(clips[0, 0]);
+            var muscle = EditorCurveBinding.FloatCurve("", typeof(Animator), "Left Arm Down-Up");
+            AnimationUtility.SetEditorCurve(roll, muscle, AnimationCurve.Linear(0, -.2f, 1, .4f));
+            try
+            {
+                foreach (int d in new[] { 1, 3 })
+                {
+                    var side = SleepMotion.Bake(avatar, preset.poses[d], roll, true);
+                    try
+                    {
+                        Assert.That(AnimationUtility.GetEditorCurve(side, muscle).Evaluate(0),
+                            Is.EqualTo(d == 1 ? -.2f : .4f).Within(.0001f));
+                    }
+                    finally { Object.DestroyImmediate(side); }
+                }
+            }
+            finally { Object.DestroyImmediate(roll); }
+        }
+
+        [Test]
         public void FourPosesShareHeadingAndCanBeAlignedToOneFootAnchor()
         {
             for (int i = 0; i < 4; ++i)
@@ -72,6 +102,7 @@ namespace Solris.SleepPose.Tests
             controller.layers[0].stateMachine.AddState("Original").motion = clips[0, 2];
             float unit = SleepMotion.Unit(avatar, clips[0, 0], samples[0, 0]);
             SleepBody.Build(controller, settings, clips, samples, unit, true);
+            SleepRoll.Build(controller, avatar, clips, unit, settings.blendTime);
             SleepMenu.Install(settings, controller, true);
             graph = PlayableGraph.Create("Sleep Pose movement test");
             graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
@@ -107,6 +138,59 @@ namespace Solris.SleepPose.Tests
                 Assert.That(Vector3.Angle(axis, Vector3.forward), Is.LessThan(.1f), "axis at " + d);
                 Assert.That(Vector3.Distance(head, Vector3.up * .2f), Is.LessThan(.003f), "head at " + d);
             }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RollKeepsPivotThroughoutBothDirections(bool locked)
+        {
+            Play();
+            player.SetBool(Enabled, true);
+            player.SetBool(FootLock, locked);
+            player.SetInteger(AnchorDirection, 3);
+            Step();
+            Vector3 Pivot() => locked ? Feet : Position(HumanBodyBones.Head);
+            var start = Pivot();
+            foreach (int d in new[] { 1, 2, 3, 0, 3, 2, 1, 0, 2, 0 })
+            {
+                player.SetInteger(Direction, d);
+                float error = 0;
+                for (int i = 0; i < 20; i++)
+                {
+                    graph.Evaluate(1f / 60);
+                    error = Mathf.Max(error, Vector3.Distance(start, Pivot()));
+                }
+                Assert.That(error, Is.LessThan(.003f), $"turn to {d}");
+            }
+        }
+
+        [Test]
+        public void HalfTurnKeepsAnklesNearTheEndpointHeights()
+        {
+            Play();
+            player.SetBool(Enabled, true);
+            Step();
+            float start = Feet.y;
+            player.SetInteger(Direction, 2);
+            var heights = new float[20];
+            for (int i = 0; i < heights.Length; i++)
+            {
+                graph.Evaluate(1f / 60);
+                heights[i] = Feet.y;
+            }
+            for (int i = 0; i < heights.Length; i++)
+            {
+                float expected = Mathf.Lerp(start, Feet.y, i / (60 * settings.blendTime));
+                Assert.That(heights[i], Is.EqualTo(expected).Within(.04f), $"frame {i}");
+            }
+        }
+
+        [Test]
+        public void InstantTurnsNeedNoCorrectionLayer()
+        {
+            settings.blendTime = 0;
+            Play();
+            Assert.IsFalse(controller.layers.Any(l => l.name == SleepRoll.Layer));
         }
 
         [TestCase(0)]

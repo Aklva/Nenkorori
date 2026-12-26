@@ -16,6 +16,17 @@ namespace Solris.SleepPose.Tests
             try
             {
                 Assert.That(presets.Count, Is.EqualTo(4));
+                var rolls = catalog.Where(c => c.Side).ToArray();
+                Assert.That(rolls.Length, Is.EqualTo(3));
+                foreach (var roll in rolls)
+                {
+                    var paired = presets.Single(p => p.poses[0].clip == roll.Clip);
+                    Assert.AreSame(roll.Side, paired.poses[1].clip);
+                    Assert.AreSame(roll.Side, paired.poses[3].clip);
+                    Assert.IsFalse(paired.poses[1].mirror);
+                    Assert.IsTrue(paired.poses[3].mirror);
+                }
+                Assert.AreEqual("抱きつき", presets[3].displayName);
                 foreach (var preset in presets)
                 {
                     Assert.That(preset.poses.Length, Is.EqualTo(4));
@@ -30,6 +41,22 @@ namespace Solris.SleepPose.Tests
             {
                 foreach (var preset in presets) Object.DestroyImmediate(preset);
             }
+        }
+
+        [Test]
+        public void CustomRolloverPairTakesPrecedenceOverBundledSide()
+        {
+            var catalog = SleepPoseSetup.Catalog(null);
+            var first = catalog.FindIndex(c => c.Clip.name == "SitSleepUp_Straight");
+            var custom = catalog.First(c => c.Clip.name == "SleepRollSide_Cat").Clip;
+            catalog[first] = new SleepPoseSetup.Choice(catalog[first].Clip, "Renamed", "Group", null, custom);
+            var preset = SleepPoseSetup.Defaults(catalog).First();
+            try
+            {
+                Assert.AreSame(custom, preset.poses[1].clip);
+                Assert.AreSame(custom, preset.poses[3].clip);
+            }
+            finally { Object.DestroyImmediate(preset); }
         }
 
         [Test]

@@ -126,6 +126,10 @@ namespace Solris.SleepPose
                 }
             }
 
+            Field("breathing", "睡眠中の呼吸");
+            if (serializedObject.FindProperty("breathing").boolValue)
+                EditorGUILayout.HelpBox("可愛いポーズの呼吸が有効なら寝姿勢の設定とスイッチを使います。無効なら睡眠中だけ「弱」を流します。", MessageType.Info);
+
             showRoll = EditorGUILayout.BeginFoldoutHeaderGroup(showRoll, "自動寝返り");
             if (showRoll)
             {

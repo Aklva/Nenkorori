@@ -12,20 +12,23 @@ namespace Solris.SleepPose
     {
         static EditorCurveBinding Binding(string key) => EditorCurveBinding.FloatCurve("", typeof(Animator), key);
 
-        static float Read(AnimationClip clip, string key)
+        static float Read(AnimationClip clip, string key, float time = 0)
         {
             var curve = AnimationUtility.GetEditorCurve(clip, Binding(key));
             if (curve == null)
                 throw new InvalidOperationException($"Sleep Pose: {clip.name} に {key} がありません。Humanoid の寝姿勢を指定してください。");
-            return curve.Evaluate(clip.length * .5f);
+            return curve.Evaluate(time);
         }
 
         static void Write(AnimationClip clip, string key, float value) =>
             AnimationUtility.SetEditorCurve(clip, Binding(key), AnimationCurve.Constant(0, 1, value));
 
-        internal static AnimationClip Bake(Animator avatar, SleepPoseSlot slot, AnimationClip adjustedClip = null)
+        internal static AnimationClip Bake(Animator avatar, SleepPoseSlot slot, AnimationClip adjustedClip = null,
+            bool rollSide = false)
         {
             var source = adjustedClip != null ? adjustedClip : slot.clip;
+            float time = source.length * (rollSide ? (slot.mirror ? 1f : 0f) : .5f);
+            bool mirror = slot.mirror && !rollSide;
             var result = new AnimationClip { name = "SleepPose " + slot.clip.name, frameRate = 60 };
             try
             {
@@ -38,8 +41,8 @@ namespace Solris.SleepPose
                     var property = binding.propertyName;
                     if (property.StartsWith("Jaw ") || property.Contains(" Eye ") ||
                         Array.IndexOf(muscles, property) < 0) continue;
-                    float value = AnimationUtility.GetEditorCurve(source, binding).Evaluate(source.length * .5f);
-                    if (slot.mirror)
+                    float value = AnimationUtility.GetEditorCurve(source, binding).Evaluate(time);
+                    if (mirror)
                     {
                         if (property.StartsWith("Left ")) property = "Right " + property.Substring(5);
                         else if (property.StartsWith("Right ")) property = "Left " + property.Substring(6);
@@ -48,11 +51,11 @@ namespace Solris.SleepPose
                     Write(result, property, value);
                 }
 
-                var q = Rotation(source);
-                if (slot.mirror) q = new Quaternion(q.x, -q.y, -q.z, q.w);
+                var q = Rotation(source, time);
+                if (mirror) q = new Quaternion(q.x, -q.y, -q.z, q.w);
                 WriteRotation(result, q);
                 Write(result, "RootT.x", 0);
-                Write(result, "RootT.y", Read(source, "RootT.y"));
+                Write(result, "RootT.y", Read(source, "RootT.y", time));
                 Write(result, "RootT.z", 0);
                 var settings = AnimationUtility.GetAnimationClipSettings(result);
                 settings.loopBlendOrientation = settings.loopBlendPositionXZ = settings.loopBlendPositionY = true;
@@ -76,8 +79,19 @@ namespace Solris.SleepPose
             }
         }
 
-        static Quaternion Rotation(AnimationClip clip) => new Quaternion(
-            Read(clip, "RootQ.x"), Read(clip, "RootQ.y"), Read(clip, "RootQ.z"), Read(clip, "RootQ.w")).normalized;
+        internal static Quaternion Rotation(AnimationClip clip, float time = 0) => new Quaternion(
+            Read(clip, "RootQ.x", time), Read(clip, "RootQ.y", time),
+            Read(clip, "RootQ.z", time), Read(clip, "RootQ.w", time)).normalized;
+
+        // Use only the disposable calibration rig. Scene poses may include a neck tilt.
+        internal static Quaternion NeutralFace(Animator avatar)
+        {
+            using var handler = new HumanPoseHandler(avatar.avatar, avatar.transform);
+            var neutral = new HumanPose { muscles = new float[HumanTrait.MuscleCount],
+                bodyPosition = Vector3.up, bodyRotation = Quaternion.identity };
+            handler.SetHumanPose(ref neutral);
+            return Quaternion.Inverse(avatar.GetBoneTransform(HumanBodyBones.Head).rotation) * avatar.transform.rotation;
+        }
 
         static void WriteRotation(AnimationClip clip, Quaternion rotation)
         {
@@ -86,12 +100,15 @@ namespace Solris.SleepPose
 
         internal static void Place(AnimationClip clip, Vector3 offset, Quaternion heading)
         {
-            var position = new Vector3(Read(clip, "RootT.x"), Read(clip, "RootT.y"), Read(clip, "RootT.z"));
+            var position = Translation(clip);
             position = heading * (position + offset);
             if (heading != Quaternion.identity) WriteRotation(clip, heading * Rotation(clip));
             for (int i = 0; i < 3; ++i)
                 Write(clip, "RootT." + "xyz"[i], position[i]);
         }
+
+        internal static Vector3 Translation(AnimationClip clip) => new Vector3(
+            Read(clip, "RootT.x"), Read(clip, "RootT.y"), Read(clip, "RootT.z"));
 
         static void Translate(AnimationClip clip, Vector3 offset) => Place(clip, offset, Quaternion.identity);
 

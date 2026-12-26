@@ -20,13 +20,15 @@ namespace Solris.SleepPose
         const int Inactive = 0, HeadOnly = 1, WithHeading = 2;
         const float Valid = .001f;
 
-        internal static void Build(AnimatorController controller, Animator avatar, SleepPoseSettings settings,
+        internal static Transform Build(AnimatorController controller, Animator avatar, SleepPoseSettings settings,
             PoseSample[,] samples, Quaternion neutralFace, AnimationClip[,] originalHeads, AnimationClip[] backReferences)
         {
             var sensors = new SleepSensors(avatar.transform, avatar.GetBoneTransform(HumanBodyBones.Head),
                 avatar.GetBoneTransform(HumanBodyBones.Hips), settings, neutralFace);
             var fx = Build(controller, sensors, settings, samples, originalHeads);
-            RaisedBack(fx, settings, samples, sensors.InstallBackConstraints(avatar), backReferences);
+            var targets = sensors.CreateBackTargets(out var release);
+            RaisedBack(fx, settings, samples, release, backReferences);
+            return targets;
         }
 
         internal static AnimatorController Build(AnimatorController controller, SleepSensors sensors, SleepPoseSettings settings,

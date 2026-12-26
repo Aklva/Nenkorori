@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using VRC.Dynamics;
 using VRC.SDK3.Dynamics.Constraint.Components;
@@ -110,10 +112,28 @@ namespace Solris.SleepPose
             return clip;
         }
 
-        internal AnimationClip InstallBackConstraints(Animator avatar)
+        internal Transform CreateBackTargets(out AnimationClip release)
         {
             var targets = Child(root, RaisedBack);
             targets.gameObject.SetActive(false);
+            release = new AnimationClip { name = "SleepPose Release back" };
+            release.SetCurve(RaisedBack, typeof(GameObject), "m_IsActive", AnimationCurve.Constant(0, 1, 0));
+            return targets;
+        }
+
+        internal static void InstallBackConstraints(Animator avatar, Transform targets)
+        {
+            // Constraints solve from ancestors to descendants. Capture the tracked
+            // neck before changing any torso joint, then cancel that transform
+            // immediately so the pelvis still inherits the original armature pose.
+            var hips = avatar.GetBoneTransform(HumanBodyBones.Hips);
+            var neck = avatar.GetBoneTransform(HumanBodyBones.Neck);
+            if (!neck) neck = avatar.GetBoneTransform(HumanBodyBones.Head);
+            var parent = hips.parent;
+            var tracked = Child(parent, "SleepPose Tracked neck");
+            var frame = Child(tracked, "SleepPose Armature");
+            CopyPose(tracked, neck);
+            CopyPose(frame, parent);
             foreach (var bone in BackBones)
             {
                 var joint = avatar.GetBoneTransform(bone);
@@ -125,9 +145,76 @@ namespace Solris.SleepPose
                 constraint.AffectsRotationX = bone is HumanBodyBones.Hips
                     or HumanBodyBones.LeftUpperLeg or HumanBodyBones.RightUpperLeg;
             }
-            var release = new AnimationClip { name = "SleepPose Release back" };
-            release.SetCurve(RaisedBack, typeof(GameObject), "m_IsActive", AnimationCurve.Constant(0, 1, 0));
-            return release;
+            // Keep the head and its eye offset in the same world pose as tracking.
+            CopyPose(neck, tracked);
+
+            BindHips(avatar, hips, tracked, frame);
+
+            void CopyPose(Transform target, Transform source)
+            {
+                var constraint = targets.gameObject.AddComponent<VRCParentConstraint>();
+                constraint.TargetTransform = target;
+                constraint.Sources.Add(new VRCConstraintSource(source, 1));
+                constraint.AffectsPositionX = constraint.AffectsPositionY = constraint.AffectsPositionZ = true;
+                constraint.AffectsRotationX = constraint.AffectsRotationY = constraint.AffectsRotationZ = true;
+                constraint.GlobalWeight = 1;
+                constraint.Locked = constraint.IsActive = true;
+            }
+        }
+
+        static void BindHips(Animator avatar, Transform hips, Transform tracked, Transform frame)
+        {
+            // Mecanim binds bones by path. Build just the mapped hierarchy so
+            // duplicate bone names on clothing and constraints cannot interfere.
+            var description = avatar.avatar.humanDescription;
+            var skeleton = description.skeleton.ToList();
+            var index = skeleton.FindIndex(b => b.name == hips.name);
+            // A fresh entry keeps the bind pose without the old parent path.
+            var old = skeleton[index];
+            skeleton[index] = new SkeletonBone
+            {
+                name = old.name, position = old.position, rotation = old.rotation, scale = old.scale
+            };
+            foreach (var bone in new[] { tracked, frame })
+                skeleton.Insert(index++, new SkeletonBone
+                    { name = bone.name, rotation = Quaternion.identity, scale = Vector3.one });
+            description.skeleton = skeleton.ToArray();
+
+            var rig = new GameObject(skeleton[0].name);
+            var copies = new Dictionary<Transform, Transform> { [avatar.transform] = rig.transform };
+            Transform Copy(Transform joint)
+            {
+                if (copies.TryGetValue(joint, out var copy)) return copy;
+                var parent = joint == hips ? frame : joint.parent;
+                copy = Child(Copy(parent), joint.name);
+                copy.SetLocalPositionAndRotation(joint.localPosition, joint.localRotation);
+                copy.localScale = joint.localScale;
+                copies.Add(joint, copy);
+                return copy;
+            }
+            try
+            {
+                for (var bone = HumanBodyBones.Hips; bone < HumanBodyBones.LastBone; bone++)
+                {
+                    var joint = avatar.GetBoneTransform(bone);
+                    if (joint) Copy(joint);
+                }
+                var bound = AvatarBuilder.BuildHumanAvatar(rig, description);
+                if (!bound.isValid || !bound.isHuman)
+                    throw new InvalidOperationException("Sleep Pose: 旋回補正用の Humanoid を生成できません。");
+                // Assigning an Avatar resets the instance to its imported pose.
+                // Preserve adjustments made in the scene and by earlier passes.
+                var pose = avatar.GetComponentsInChildren<Transform>(true)
+                    .Select(t => (joint: t, t.localPosition, t.localRotation, t.localScale)).ToArray();
+                hips.SetParent(frame, false);
+                avatar.avatar = bound;
+                foreach (var p in pose)
+                {
+                    p.joint.SetLocalPositionAndRotation(p.localPosition, p.localRotation);
+                    p.joint.localScale = p.localScale;
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(rig); }
         }
 
         // The corrected body axis is the zero heading even when a reset or

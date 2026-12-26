@@ -17,6 +17,7 @@ namespace Solris.SleepPose.Tests
         const string Robot = "Packages/com.vrchat.avatars/Samples/Dynamics/Robot Avatar/Tutorial_Robot_Avatar_Dynamics_Demo_v1.fbx";
         GameObject root;
         Animator avatar;
+        Avatar generatedRig;
         SleepPreset preset;
         SleepPoseSettings settings;
         readonly AnimationClip[,] clips = new AnimationClip[1, 4];
@@ -59,6 +60,7 @@ namespace Solris.SleepPose.Tests
             if (controller) Object.DestroyImmediate(controller);
             if (preset) Object.DestroyImmediate(preset);
             if (root) Object.DestroyImmediate(root);
+            if (generatedRig) Object.DestroyImmediate(generatedRig);
         }
 
         [Test]
@@ -174,8 +176,10 @@ namespace Solris.SleepPose.Tests
             float unit = SleepMotion.Unit(avatar, clips[0, 0], samples[0, 0]);
             SleepBody.Build(controller, settings, clips, samples, unit, true);
             SleepRoll.Build(controller, avatar, clips, unit, settings.blendTime);
-            SleepControls.Build(controller, avatar, settings, samples, neutralFace, originalHeads, new[] { backReference });
+            var targets = SleepControls.Build(controller, avatar, settings, samples, neutralFace, originalHeads, new[] { backReference });
             SleepMenu.Install(settings, controller, true);
+            SleepSensors.InstallBackConstraints(avatar, targets);
+            generatedRig = avatar.avatar;
             graph = PlayableGraph.Create("Sleep Pose movement test");
             graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
             player = AnimatorControllerPlayable.Create(graph, controller);
@@ -206,6 +210,34 @@ namespace Solris.SleepPose.Tests
             return fx;
         }
 
+        [Test]
+        public void BackSetupPreservesTheRigAndItsInstanceAdjustments()
+        {
+            root.transform.localScale = Vector3.one * 1.1f;
+            var head = avatar.GetBoneTransform(HumanBodyBones.Head);
+            head.localPosition += new Vector3(.001f, .002f, .003f);
+            var bones = Enumerable.Range(0, (int)HumanBodyBones.LastBone)
+                .Select(i => avatar.GetBoneTransform((HumanBodyBones)i)).ToArray();
+            var transforms = bones.Where(b => b).Append(root.transform)
+                .Select(t => (t, t.localPosition, t.localRotation, t.localScale)).ToArray();
+            var scale = avatar.humanScale;
+            var targets = new GameObject("Test constraints");
+            targets.transform.SetParent(root.transform, false);
+            targets.SetActive(false);
+            SleepSensors.InstallBackConstraints(avatar, targets.transform);
+            generatedRig = avatar.avatar;
+            foreach (var pose in transforms)
+            {
+                Assert.That(Vector3.Distance(pose.localPosition, pose.t.localPosition), Is.LessThan(.0001f), pose.t.name);
+                Assert.That(Quaternion.Angle(pose.localRotation, pose.t.localRotation), Is.LessThan(.05f), pose.t.name);
+                Assert.That(pose.t.localScale, Is.EqualTo(pose.localScale), pose.t.name);
+            }
+            avatar.Rebind();
+            Assert.That(avatar.humanScale, Is.EqualTo(scale).Within(.0001f));
+            for (int i = 0; i < bones.Length; i++)
+                Assert.That(avatar.GetBoneTransform((HumanBodyBones)i), Is.SameAs(bones[i]), ((HumanBodyBones)i).ToString());
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void RaisedBackKeepsHipsAndShouldersWithTheFeetThroughSmallReversals(bool vr)
@@ -225,13 +257,17 @@ namespace Solris.SleepPose.Tests
             var spine = avatar.GetBoneTransform(HumanBodyBones.Spine);
             var chest = avatar.GetBoneTransform(HumanBodyBones.Chest);
             var rest = Quaternion.Inverse(root.transform.rotation) * hips.rotation;
+            var head = avatar.GetBoneTransform(HumanBodyBones.Head);
             var joints = new[] { HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm,
-                HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot, HumanBodyBones.LeftToes, HumanBodyBones.RightToes,
-                HumanBodyBones.Head }.Where(b => avatar.GetBoneTransform(b)).ToArray();
+                HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot, HumanBodyBones.LeftToes, HumanBodyBones.RightToes }
+                .Where(b => avatar.GetBoneTransform(b)).ToArray();
             var positions = joints.Select(Position).ToArray();
-            foreach (var c in fx.GetComponentsInChildren<VRCRotationConstraint>())
-                if (c.TargetTransform) c.SendMessage("Start");
+            foreach (var host in fx.GetComponentsInChildren<VRCConstraintBase>()
+                         .Where(c => c.TargetTransform).Select(c => c.gameObject).Distinct())
+                host.SendMessage("Start");
 
+            var restHead = Position(HumanBodyBones.Head);
+            Vector3 Eye() => head.TransformPoint(neutralFace * new Vector3(0, .09f, .07f));
             foreach (float turn in new[] { .5f, 2f, -1f, -4f, 3f })
             {
                 root.transform.Rotate(0, turn, 0);
@@ -245,12 +281,33 @@ namespace Solris.SleepPose.Tests
                 spine.rotation = Quaternion.AngleAxis(-.5f * turn, Vector3.up) * back;
                 if (chest) chest.rotation = Quaternion.AngleAxis(-.5f * turn, Vector3.up) * chest.rotation;
                 for (int i = 0; i < thighs.Length; i++) thighs[i].rotation = legAngles[i];
+                // Tracking has already placed the eyes, independently of the
+                // animated rest pose. Preserve this frame's view, even on reversal.
+                head.Rotate(17, 4 * turn, -9);
+                var trackedPosition = head.position;
+                var trackedRotation = head.rotation;
+                var eye = Eye();
                 VRCDynamicsScheduler.UpdateConstraints(true);
                 VRCDynamicsScheduler.CompleteDynamicsFrame();
+                Assert.That(Vector3.Distance(eye, Eye()), Is.LessThan(.0001f), "eye");
+                Assert.That(Vector3.Distance(trackedPosition, head.position), Is.LessThan(.0001f), "head");
+                Assert.That(Quaternion.Angle(trackedRotation, head.rotation), Is.LessThan(.05f), "head rotation");
                 Assert.That(Quaternion.Angle(hips.rotation, root.transform.rotation * rest), Is.LessThan(.1f));
                 for (int i = 0; i < joints.Length; i++)
                     Assert.That(Vector3.Distance(positions[i], Position(joints[i])), Is.LessThan(.002f), joints[i].ToString());
             }
+            fx.SetBool(Enabled, false);
+            fx.Update(1f / 60);
+            graph.Evaluate(1f / 60);
+            Assert.That(Vector3.Distance(restHead, Position(HumanBodyBones.Head)), Is.LessThan(.0001f), "released");
+            var release = head.rotation * Quaternion.Euler(14, -23, 5);
+            hips.Rotate(0, 12, 8);
+            head.rotation = release;
+            var freeEye = Eye();
+            VRCDynamicsScheduler.UpdateConstraints(true);
+            VRCDynamicsScheduler.CompleteDynamicsFrame();
+            Assert.That(Vector3.Distance(freeEye, Eye()), Is.LessThan(.0001f), "unconstrained eye");
+            Assert.That(Quaternion.Angle(release, head.rotation), Is.LessThan(.05f), "unconstrained head");
         }
 
         [Test]

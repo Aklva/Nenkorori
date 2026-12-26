@@ -3,6 +3,7 @@ using System.Linq;
 using jp.unisakistudio.posingsystem;
 using nadena.dev.modular_avatar.core;
 using nadena.dev.ndmf;
+using nadena.dev.ndmf.animator;
 using UnityEditor.Animations;
 using UnityEngine;
 using VRC.SDK3.Avatars.Components;
@@ -25,6 +26,18 @@ namespace Solris.SleepPose
             // Tracking/Locomotion requests in Generating. Add our requests in between.
             InPhase(BuildPhase.Resolving).AfterPlugin(PosingPlugin)
                 .Run("Build sleep controls", Build);
+            // Move the hips only after outfit armatures have merged. Let NDMF
+            // remap animation paths for the entire skeleton on the build copy.
+            InPhase(BuildPhase.Transforming).AfterPlugin("nadena.dev.modular-avatar.late-transform-stages")
+                .WithRequiredExtension(typeof(AnimatorServicesContext), sequence =>
+                    sequence.Run("Preserve the tracked head during turns", context =>
+                    {
+                        var targets = context.GetState<BuildState>().backTargets;
+                        if (!targets) return;
+                        var rig = context.AvatarRootObject.GetComponent<Animator>();
+                        SleepSensors.InstallBackConstraints(rig, targets);
+                        context.AssetSaver.SaveAsset(rig.avatar);
+                    }));
             InPhase(BuildPhase.Optimizing).AfterPlugin(PosingPlugin)
                 .BeforePlugin("com.anatawa12.avatar-optimizer")
                 .Run("Coordinate sleep and pose controls", FinalizeControllers);
@@ -32,7 +45,7 @@ namespace Solris.SleepPose
 
         sealed class BuildState
         {
-            public bool installed;
+            public Transform backTargets;
             public bool usePosingBreathing;
         }
 
@@ -95,7 +108,7 @@ namespace Solris.SleepPose
                     state.usePosingBreathing = KawaiiIntegration.ConfigureBreathing(settings.transform, systems);
                 // Position tolerances are specified in metres at the uploaded avatar scale.
                 settings.positionTolerance /= animator.transform.lossyScale.y;
-                SleepControls.Build(controller, animator, settings, samples, neutralFace, originalHeads, backReferences);
+                state.backTargets = SleepControls.Build(controller, animator, settings, samples, neutralFace, originalHeads, backReferences);
                 SleepMenu.Install(settings, controller, useX);
                 var merge = settings.gameObject.AddComponent<ModularAvatarMergeAnimator>();
                 merge.animator = controller;
@@ -103,7 +116,6 @@ namespace Solris.SleepPose
                 merge.layerPriority = 10000;
                 merge.pathMode = MergeAnimatorPathMode.Absolute;
                 Debug.Log($"[Sleep Pose] {settings.presets.Count} プリセットを生成しました。可愛いポーズの補正済みクリップは {adjustedCount}/{clips.Length} 枠です。");
-                state.installed = true;
                 Object.DestroyImmediate(settings);
             }
             finally
@@ -147,7 +159,7 @@ namespace Solris.SleepPose
         static void FinalizeControllers(BuildContext context)
         {
             var state = context.GetState<BuildState>();
-            if (!state.installed) return;
+            if (!state.backTargets) return;
             var descriptor = context.AvatarRootObject.GetComponent<VRCAvatarDescriptor>();
             foreach (var layer in descriptor.baseAnimationLayers)
             {

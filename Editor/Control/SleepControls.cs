@@ -66,6 +66,7 @@ namespace Solris.Nenkorori
             Selection(fx, SelectPreset, settings.presets.Count);
             Selection(fx, SelectDirection, 4);
             LockDirection(fx, sensors);
+            MeasurementSpace(fx, sensors);
             References(fx, sensors, samples, settings.autoCorrection);
             Heights(fx, samples, settings);
             AnchorPosition(fx, samples);
@@ -160,6 +161,23 @@ namespace Solris.Nenkorori
             var held = machine.AddState("Locked");
             Drive(held, new Parameter { name = AnchorDirection, type = Change.Copy, source = Direction });
             When(machine.AddAnyStateTransition(held), Check(Local, If), Check(Enabled, If), Check(FootLock, If));
+        }
+
+        // Keep small avatars out of the same collision cells as the sleepers.
+        // Only the offset changes. Probe sizes still scale with the avatar.
+        static void MeasurementSpace(AnimatorController fx, SleepSensors sensors)
+        {
+            const string scale = "ScaleFactorInverse";
+            fx.AddParameter(new AnimatorControllerParameter
+                { name = scale, type = AnimatorControllerParameterType.Float, defaultFloat = 1 });
+            var tree = new BlendTree
+            {
+                name = "Nenkorori measurement space", blendType = BlendTreeType.Simple1D,
+                blendParameter = scale, useAutomaticThresholds = false
+            };
+            tree.AddChild(sensors.MeasurementOffset(1), 1);
+            tree.AddChild(sensors.MeasurementOffset(16), 16);
+            Layer(fx, "Measurement").AddState("Position probes").motion = tree;
         }
 
         static void References(AnimatorController fx, SleepSensors sensors, PoseSample[,] samples, bool correction)
@@ -289,22 +307,23 @@ namespace Solris.Nenkorori
             var machine = Layer(fx, "Heading");
             var follow = sensors.Heading(false);
             var freeze = sensors.Heading(true);
-            AnimatorState State(string name, int mode)
+            AnimatorState State(string name, int mode, AnimationClip motion)
             {
                 var state = machine.AddState(name);
-                state.motion = mode == WithHeading ? freeze : follow;
+                state.motion = motion;
                 Drive(state, Set(RollMode, mode));
                 return state;
             }
 
-            var off = State("Off", Inactive);
-            var start = State("Initial pose", HeadOnly);
-            var locked = State("Foot lock", HeadOnly);
-            var lost = State("Tracking lost", Inactive);
-            var align = State("Align to bed", Inactive);
-            var watch = State("Watch heading", WithHeading);
-            var diagonal = State("Between headings", WithHeading);
-            var mismatch = State("Unconfirmed turn", WithHeading);
+            var off = State("Off", Inactive, follow);
+            var start = State("Initial pose", HeadOnly, follow);
+            var locked = State("Foot lock", HeadOnly, follow);
+            var lost = State("Tracking lost", Inactive, follow);
+            var align = State("Align to bed", Inactive, follow);
+            var watch = State("Watch heading", WithHeading, freeze);
+            var diagonal = State("Between headings", WithHeading, freeze);
+            var mismatch = State("Unconfirmed turn", WithHeading, freeze);
+            var gap = State("Wait for contacts", Inactive, freeze);
             var active = new[] { Local, Enabled, AutoRoll };
             foreach (var key in active)
                 When(machine.AddAnyStateTransition(off), Check(key, IfNot));
@@ -328,10 +347,15 @@ namespace Solris.Nenkorori
             }
             Go(locked, lost, Check(FootLock, IfNot));
             foreach (var key in head) Go(locked, lost, Check(key, Less, Valid));
+            // A dropped collision says nothing about tracking or the bed axis.
+            // Cancel the dwell without capturing the middle of a turn as forward.
+            Go(gap, locked, Check(FootLock, If));
+            Go(gap, watch, inputs.Select(key => Check(key, Greater, Valid)).ToArray());
             foreach (var state in new[] { start, align, watch, diagonal, mismatch })
             {
                 Go(state, locked, Check(FootLock, If));
-                foreach (var key in inputs) Go(state, lost, Check(key, Less, Valid));
+                var missing = state == start || state == align ? lost : gap;
+                foreach (var key in inputs) Go(state, missing, Check(key, Less, Valid));
             }
             After(fx, start, align, settings.rollDelay + .12f);
             After(fx, align, watch, .1f);
@@ -388,8 +412,9 @@ namespace Solris.Nenkorori
                 Go(candidate, idle, Check(RollMode, NotEqual, mode));
                 void Require(AnimatorCondition bound)
                 {
-                    // Keep the same inclusive boundary throughout the dwell.
-                    bound.threshold += bound.mode == Greater ? -1e-6f : 1e-6f;
+                    // Allow for world-space rounding of the displaced probes.
+                    const float epsilon = 1e-5f;
+                    bound.threshold += bound.mode == Greater ? -epsilon : epsilon;
                     enter.AddCondition(bound.mode, bound.threshold, bound.parameter);
                     Go(candidate, idle, Opposite(bound));
                 }

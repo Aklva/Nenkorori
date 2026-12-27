@@ -153,7 +153,8 @@ namespace Solris.Nenkorori.Tests
             foreach (var receiver in sensors.root.GetComponentsInChildren<VRCContactReceiver>())
             {
                 var sender = senders.Single(s => s.collisionTags[0] == receiver.collisionTags[0]);
-                animator.SetFloat(receiver.parameter, receiver.CalculateProximity(sender));
+                // A valid distance alone does not mean the SDK found this pair.
+                animator.SetFloat(receiver.parameter, receiver.IsColliding() ? receiver.CalculateProximity(sender) : 0);
             }
         }
 
@@ -164,8 +165,9 @@ namespace Solris.Nenkorori.Tests
             animator.SetInteger("VRMode", vr ? 1 : 0);
             animator.SetInteger("TrackingType", vr ? 3 : 0);
             animator.SetFloat("Upright", vr ? .35f : 1);
-            sensors.root.Find("Probes/Hip rotation").localRotation = Quaternion.Euler(0, hips, 0);
-            sensors.root.Find("Probes/Chest rotation").localRotation = Quaternion.Euler(0, chest, 0);
+            var axes = Heading.transform.parent;
+            axes.Find("Hip rotation").localRotation = Quaternion.Euler(0, hips, 0);
+            axes.Find("Chest rotation").localRotation = Quaternion.Euler(0, chest, 0);
             SampleHead(Vector3.zero, new Vector3(-90, head, 0));
         }
 
@@ -432,10 +434,6 @@ namespace Solris.Nenkorori.Tests
 
         [TestCase("AFK")]
         [TestCase("TrackingType")]
-        [TestCase(SleepSensors.RootX)]
-        [TestCase(SleepSensors.RootZ)]
-        [TestCase(SleepSensors.CrownAlongBed)]
-        [TestCase(SleepSensors.Face)]
         public void TrackingLossCancelsDwellAndDoesNotReselectPose(string signal)
         {
             animator.SetInteger("VRMode", 1);
@@ -444,8 +442,7 @@ namespace Solris.Nenkorori.Tests
             animator.SetFloat(SleepSensors.Ear, .94f);
             Tick(.033f);
             if (signal == "AFK") animator.SetBool("AFK", true);
-            else if (signal == "TrackingType") animator.SetInteger("TrackingType", 1);
-            else animator.SetFloat(signal, 0);
+            else animator.SetInteger("TrackingType", 1);
             Tick(.5f);
             Assert.IsFalse(Heading.FreezeToWorld);
             Assert.AreEqual(0, animator.GetInteger(Direction));
@@ -459,10 +456,100 @@ namespace Solris.Nenkorori.Tests
             Assert.IsTrue(Heading.FreezeToWorld);
         }
 
+        [TestCase(SleepSensors.RootX)]
+        [TestCase(SleepSensors.RootZ)]
+        [TestCase(SleepSensors.CrownAlongBed)]
+        [TestCase(SleepSensors.Face)]
+        [TestCase(SleepSensors.Ear)]
+        [TestCase(SleepSensors.Crown)]
+        public void ContactGapCancelsDwellButKeepsTheOriginalHeading(string signal)
+        {
+            SetYaw(-90);
+            animator.SetFloat(SleepSensors.Ear, .94f);
+            animator.SetFloat(SleepSensors.CrownAlongBed, .95f);
+            Tick(.033f);
+            float sample = animator.GetFloat(signal);
+            animator.SetFloat(signal, 0);
+            Tick(.6f);
+            Assert.IsTrue(Heading.FreezeToWorld);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
+            animator.SetFloat(signal, sample);
+            Tick(.033f);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
+            Tick(.15f);
+            Assert.AreEqual(1, animator.GetInteger(Direction));
+        }
+
         static void SolveConstraints()
         {
             VRCDynamicsScheduler.UpdateConstraints(true);
             VRCDynamicsScheduler.CompleteDynamicsFrame();
+        }
+
+        [TestCase(1f, 0f)]
+        [TestCase(.2f, 3f)]
+        [TestCase(2f, -2f)]
+        public void CloseAvatarDoesNotInterruptRolls(float scale, float floor)
+        {
+            animator.SetBool(AutoRoll, false);
+            settings.transform.localScale = Vector3.one * scale;
+            animator.SetFloat("ScaleFactorInverse", 1 / scale);
+            settings.transform.position = Vector3.up * floor;
+            Tick(.1f);
+            var head = settings.transform.Find("Head");
+            head.localPosition = Vector3.up * .2f;
+            foreach (var constraint in sensors.root.GetComponentsInChildren<VRCConstraintBase>())
+                constraint.SendMessage("Start");
+            SolveConstraints();
+            ReadContacts();
+
+            // Unrelated tags still compete for space in the SDK collision grid.
+            var nearby = new GameObject("Nearby avatar").transform;
+            nearby.SetParent(settings.transform, true);
+            nearby.position = head.position;
+            for (int i = 0; i < 64; ++i)
+            {
+                var host = new GameObject("Contacts").transform;
+                host.SetParent(nearby, false);
+                host.localPosition = new Vector3(.001f * (i % 10), .0001f * i, .08f);
+                var receiver = host.gameObject.AddComponent<VRCContactReceiver>();
+                receiver.radius = .21f;
+                receiver.parameter = "Nearby" + i;
+                var sender = host.gameObject.AddComponent<VRCContactSender>();
+                sender.radius = .055f;
+                foreach (var contact in new ContactBase[] { receiver, sender })
+                {
+                    contact.collisionTags.Add(contact.GetType().Name + i);
+                    contact.allowInit = true;
+                    contact.Start();
+                    contact.playerId = 2;
+                    contact.UpdateShape(false);
+                }
+            }
+
+            void Hold(int direction, int frames)
+            {
+                float roll = direction == 3 ? -90 : direction * 90;
+                var position = nearby.position;
+                settings.transform.rotation = Quaternion.Euler(0, -roll, 0);
+                nearby.SetPositionAndRotation(position, Quaternion.identity);
+                head.rotation = Quaternion.AngleAxis(roll, Vector3.forward) * Quaternion.Euler(-90, 0, 0);
+                for (int i = 0; i < frames; i++)
+                {
+                    SolveConstraints();
+                    ReadContacts();
+                    Tick(1f / 60);
+                }
+                Assert.That(animator.GetFloat(SleepSensors.RootX), Is.Positive);
+                Assert.That(animator.GetFloat(SleepSensors.RootZ), Is.Positive);
+                Assert.That(animator.GetFloat(SleepControls.LiveHeight), Is.EqualTo(.35f).Within(.001f));
+                Assert.AreEqual(direction, animator.GetInteger(Direction));
+            }
+            animator.SetBool(AutoRoll, true);
+            Hold(0, 30);
+            foreach (var direction in new[] { 1, 0, 3, 0, 1, 3, 0 }) Hold(direction, 10);
+            animator.SetBool(FootLock, true);
+            foreach (var direction in new[] { 3, 1, 0 }) Hold(direction, 10);
         }
 
         [Test]
@@ -522,7 +609,8 @@ namespace Solris.Nenkorori.Tests
             settings.transform.SetPositionAndRotation(new Vector3(5, 1, 3), baseline * Quaternion.Inverse(SleepBody.Yaw(next)));
             SolveConstraints();
             Assert.That(Quaternion.Angle(Heading.transform.rotation, baseline), Is.LessThan(.1f));
-            Assert.That(Vector3.Distance(Heading.transform.position, settings.transform.position), Is.LessThan(.001f));
+            Assert.That(Vector3.Distance(Heading.transform.position, settings.transform.position + Vector3.down * 8),
+                Is.LessThan(.001f));
             var head = sensors.root.GetComponentsInChildren<VRCRotationConstraint>().Single(c => c.name == "Head rotation");
             head.transform.localRotation = next switch
             {

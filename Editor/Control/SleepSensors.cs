@@ -26,7 +26,7 @@ namespace Solris.Nenkorori
         internal const float PositionSpan = 3, DirectionSpan = 2.2f;
         internal readonly Transform root;
         internal readonly int turnPreset;
-        readonly Transform probes, headingSource, headingReference, expectedHead, expectedOffset;
+        readonly Transform probes, axes, headPoint, hipPoint, headingSource, headingReference, expectedHead, expectedOffset;
         readonly Quaternion boneToFace;
 
         internal SleepSensors(Transform avatar, Transform head, Transform hips, Transform chest,
@@ -35,8 +35,18 @@ namespace Solris.Nenkorori
             root = Child(avatar, "Nenkorori Sensors");
             root.SetParent(settings.transform, true);
             probes = Child(root, "Probes");
-            var center = Follow(probes, head);
-            var rotation = Child(center, "Head rotation");
+            // Nearby contacts compete for collision pairs even with unrelated tags.
+            // Measure below the avatar, translating all three origins equally so
+            // height and head-to-hip differences stay in the original coordinates.
+            Transform Measure(Transform parent)
+            {
+                var point = Child(parent, "Measurement");
+                point.localPosition = Vector3.down * (8f / avatar.lossyScale.y);
+                return point;
+            }
+            axes = Measure(probes);
+            headPoint = Measure(Follow(probes, head));
+            var rotation = Child(axes, "Head rotation");
             rotation.rotation = head.rotation;
             FollowRotation(rotation, head);
 
@@ -44,13 +54,13 @@ namespace Solris.Nenkorori
             boneToFace = neutralFace;
             var face = Child(rotation, "Face");
             face.localRotation = boneToFace;
-            var origin = Sender(center, Vector3.zero);
+            var origin = Sender(headPoint, Vector3.zero);
             var forward = Sender(face, Vector3.forward * Arm);
             var right = Sender(face, Vector3.right * Arm);
             var span = MaxHeight - MinHeight;
-            Receiver(probes, origin, SleepControls.LiveHeight, Vector3.up, span, MinHeight + span / 2);
-            Receiver(center, forward, Face, Vector3.up, Arm * DirectionSpan);
-            Receiver(center, right, Ear, Vector3.up, Arm * DirectionSpan);
+            Receiver(axes, origin, SleepControls.LiveHeight, Vector3.up, span, MinHeight + span / 2);
+            Receiver(axes, forward, Face, Vector3.up, Arm * DirectionSpan);
+            Receiver(axes, right, Ear, Vector3.up, Arm * DirectionSpan);
             // Presets can be renamed or reordered. Only the straight supine
             // pose has a neutral chest and hip axis for this test.
             turnPreset = chest ? settings.presets.FindIndex(p => p.poses[0].clip &&
@@ -59,25 +69,25 @@ namespace Solris.Nenkorori
             {
                 // Project each bone's right axis onto the bed. Unlike Euler yaw
                 // this stays defined when the face points straight up.
-                Receiver(center, right, HeadTurn, Vector3.back, Arm * DirectionSpan);
+                Receiver(axes, right, HeadTurn, Vector3.back, Arm * DirectionSpan);
                 MeasureTurn(chest, ChestTurn);
                 MeasureTurn(hips, HipTurn);
             }
             var crown = Sender(face, Vector3.up * Arm);
-            Receiver(center, crown, Crown, Vector3.up, Arm * DirectionSpan);
+            Receiver(axes, crown, Crown, Vector3.up, Arm * DirectionSpan);
 
-            // Share the head position so root yaw and the crown can both be
-            // measured against the same frozen rotation, without translation.
+            // All directions share one origin. Only the reference rotation freezes.
             headingSource = Child(probes, "Bed axis");
-            headingReference = Child(center, "Heading reference");
+            headingReference = Child(axes, "Heading reference");
             FollowRotation(headingReference, headingSource);
-            var facing = Sender(center, Vector3.forward * Arm);
+            var facing = Sender(axes, Vector3.forward * Arm);
             Receiver(headingReference, facing, RootX, Vector3.right, Arm * DirectionSpan);
             Receiver(headingReference, facing, RootZ, Vector3.forward, Arm * DirectionSpan);
             Receiver(headingReference, crown, CrownAlongBed, Vector3.back, Arm * DirectionSpan);
             if (!settings.autoCorrection) return;
 
-            expectedOffset = Child(Follow(probes, hips), "Expected offset");
+            hipPoint = Measure(Follow(probes, hips));
+            expectedOffset = Child(hipPoint, "Expected offset");
             for (int axis = 0; axis < 3; axis++)
             {
                 var unit = Vector3.zero;
@@ -85,7 +95,7 @@ namespace Solris.Nenkorori
                 Receiver(expectedOffset, origin, Position[axis], unit, PositionSpan);
             }
 
-            expectedHead = Child(center, "Expected rotation");
+            expectedHead = Child(axes, "Expected rotation");
             var up = Sender(expectedHead, Vector3.up * Arm);
             // For a relative ZXY rotation, forward.y is -sin(pitch).
             // forward.xz and the inverse rotation's up.xy carry yaw and roll.
@@ -104,12 +114,25 @@ namespace Solris.Nenkorori
 
             void MeasureTurn(Transform bone, string parameter)
             {
-                var axis = Child(probes, bone.name + " rotation");
+                var axis = Child(axes, bone.name + " rotation");
                 axis.rotation = bone.rotation;
                 FollowRotation(axis, bone);
                 var tag = Sender(axis, bone.InverseTransformDirection(avatar.right) * Arm);
-                Receiver(probes, tag, parameter, Vector3.back, Arm * DirectionSpan);
+                Receiver(axes, tag, parameter, Vector3.back, Arm * DirectionSpan);
             }
+        }
+
+        internal AnimationClip MeasurementOffset(float inverseScale)
+        {
+            var clip = new AnimationClip { name = "Nenkorori sample offset " + inverseScale };
+            foreach (var point in new[] { axes, headPoint, hipPoint })
+            {
+                if (!point) continue;
+                var path = UnityEditor.AnimationUtility.CalculateTransformPath(point, root);
+                clip.SetCurve(path, typeof(Transform), "m_LocalPosition.y",
+                    AnimationCurve.Constant(0, 1, point.localPosition.y * inverseScale));
+            }
+            return clip;
         }
 
         // The corrected body axis is the zero heading even when a reset or

@@ -7,7 +7,7 @@ using UnityEditor.Animations;
 using UnityEngine;
 using VRC.SDK3.Avatars.Components;
 
-namespace Solris.SleepPose
+namespace Solris.Nenkorori
 {
     internal static class KawaiiIntegration
     {
@@ -53,7 +53,7 @@ namespace Solris.SleepPose
             var clip = PosingSystemConverter.ResolveAdditiveBreathingClip(new PosingSystem.AdditiveBreathingSettings
                 { sitSleepLevel = PosingSystem.BreathingLevel.Weak }, PosingSystem.LocomotionTypeGroup.SitSleep);
             if (!clip) return false;
-            var machine = new AnimatorStateMachine { name = "SleepPose Breathing" };
+            var machine = new AnimatorStateMachine { name = "Nenkorori Breathing" };
             var controller = new AnimatorController { name = machine.name };
             controller.AddParameter(SleepParameters.Enabled, AnimatorControllerParameterType.Bool);
             var host = new GameObject(machine.name);

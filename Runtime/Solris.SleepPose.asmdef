@@ -1,5 +1,0 @@
-{
-  "name": "Solris.SleepPose",
-  "rootNamespace": "Solris.SleepPose",
-  "references": ["VRC.SDKBase"]
-}

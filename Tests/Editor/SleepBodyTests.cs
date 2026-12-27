@@ -8,9 +8,9 @@ using UnityEngine.Animations;
 using UnityEngine.Playables;
 using VRC.Dynamics;
 using VRC.SDK3.Dynamics.Constraint.Components;
-using static Solris.SleepPose.SleepParameters;
+using static Solris.Nenkorori.SleepParameters;
 
-namespace Solris.SleepPose.Tests
+namespace Solris.Nenkorori.Tests
 {
     public sealed class SleepBodyTests
     {
@@ -18,7 +18,7 @@ namespace Solris.SleepPose.Tests
         GameObject root;
         Animator avatar;
         SleepPreset preset;
-        SleepPoseSettings settings;
+        NenkororiSettings settings;
         readonly AnimationClip[,] clips = new AnimationClip[1, 4];
         readonly AnimationClip[,] originalHeads = new AnimationClip[1, 4];
         readonly PoseSample[,] samples = new PoseSample[1, 4];
@@ -34,8 +34,8 @@ namespace Solris.SleepPose.Tests
             avatar = root.GetComponent<Animator>();
             avatar.runtimeAnimatorController = null;
             root.transform.SetPositionAndRotation(new Vector3(3, 1, -1), Quaternion.Euler(0, 35, 0));
-            settings = root.AddComponent<SleepPoseSettings>();
-            preset = SleepPoseSetup.Defaults(SleepPoseSetup.Catalog(null)).First();
+            settings = root.AddComponent<NenkororiSettings>();
+            preset = NenkororiSetup.Defaults(NenkororiSetup.Catalog(null)).First();
             settings.presets.Add(preset);
             neutralFace = SleepMotion.NeutralFace(avatar);
             for (var i = 0; i < 4; i++)
@@ -165,7 +165,7 @@ namespace Solris.SleepPose.Tests
 
         void Play()
         {
-            controller = new AnimatorController { name = "Sleep Pose test" };
+            controller = new AnimatorController { name = "Nenkorori test" };
             controller.AddLayer("Underlying");
             controller.layers[0].stateMachine.AddState("Original").motion = clips[0, 2];
             float unit = SleepMotion.Unit(avatar, clips[0, 0], samples[0, 0]);
@@ -173,7 +173,7 @@ namespace Solris.SleepPose.Tests
             SleepRoll.Build(controller, avatar, clips, unit, settings.blendTime);
             SleepControls.Build(controller, avatar, settings, samples, neutralFace, originalHeads);
             SleepMenu.Install(settings, controller, true);
-            graph = PlayableGraph.Create("Sleep Pose movement test");
+            graph = PlayableGraph.Create("Nenkorori movement test");
             graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
             player = AnimatorControllerPlayable.Create(graph, controller);
             AnimationPlayableOutput.Create(graph, "Body", avatar).SetSourcePlayable(player);

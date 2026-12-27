@@ -5,13 +5,13 @@ using UnityEditor;
 using UnityEngine;
 using VRC.SDK3.Avatars.Components;
 
-namespace Solris.SleepPose
+namespace Solris.Nenkorori
 {
-    internal static class SleepPoseSetup
+    internal static class NenkororiSetup
     {
-        const string Menu = "GameObject/Sleep Pose/睡眠ポーズを追加";
-        const string Prefab = "Packages/" + SleepPosePlugin.PackageId + "/Runtime/SleepPose.prefab";
-        const string Folder = "Assets/SleepPose/Presets";
+        const string Menu = "GameObject/ねんころり/睡眠ポーズを追加";
+        internal const string PrefabPath = "Packages/" + NenkororiPlugin.PackageId + "/Runtime/ねんころり.prefab";
+        const string Folder = "Assets/Nenkorori/Presets";
 
         [MenuItem(Menu, true)]
         static bool CanInstall() => SelectedAvatar() != null;
@@ -30,14 +30,14 @@ namespace Solris.SleepPose
             if (avatar) Selection.activeGameObject = Install(avatar.gameObject).gameObject;
         }
 
-        internal static SleepPoseSettings Install(GameObject avatar)
+        internal static NenkororiSettings Install(GameObject avatar)
         {
-            var existing = avatar.GetComponentInChildren<SleepPoseSettings>(true);
+            var existing = avatar.GetComponentInChildren<NenkororiSettings>(true);
             if (existing) return existing;
-            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(Prefab);
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
             var go = (GameObject)PrefabUtility.InstantiatePrefab(asset, avatar.transform);
             Undo.RegisterCreatedObjectUndo(go, "睡眠ポーズを追加");
-            var settings = go.GetComponent<SleepPoseSettings>();
+            var settings = go.GetComponent<NenkororiSettings>();
             AddDefaults(settings, Catalog(avatar));
             return settings;
         }
@@ -105,10 +105,10 @@ namespace Solris.SleepPose
             yield return Make("抱きつき", "Dakishime", "Huse", "SitSleepUp_NekoLeft", "SitSleepUp_NekoRight");
         }
 
-        internal static void AddDefaults(SleepPoseSettings settings, List<Choice> choices)
+        internal static void AddDefaults(NenkororiSettings settings, List<Choice> choices)
         {
-            if (!AssetDatabase.IsValidFolder("Assets/SleepPose")) AssetDatabase.CreateFolder("Assets", "SleepPose");
-            if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder("Assets/SleepPose", "Presets");
+            if (!AssetDatabase.IsValidFolder("Assets/Nenkorori")) AssetDatabase.CreateFolder("Assets", "Nenkorori");
+            if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder("Assets/Nenkorori", "Presets");
             Undo.RecordObject(settings, "標準プリセットを設定");
             foreach (var preset in Defaults(choices))
             {

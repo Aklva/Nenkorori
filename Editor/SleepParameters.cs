@@ -1,27 +1,28 @@
 using System.Runtime.CompilerServices;
 using UnityEngine;
 
-[assembly: InternalsVisibleTo("Solris.SleepPose.Tests")]
+[assembly: InternalsVisibleTo("Solris.Nenkorori.Tests")]
 
-namespace Solris.SleepPose
+namespace Solris.Nenkorori
 {
     internal static class SleepParameters
     {
-        public const string Enabled = "SleepPose/Enabled";
-        public const string Preset = "SleepPose/Preset";
-        public const string SelectPreset = "SleepPose/SelectPreset";
-        public const string SelectDirection = "SleepPose/SelectDirection";
-        public const string FootLock = "SleepPose/FootLock";
-        public const string AutoRoll = "SleepPose/AutoRoll";
-        public const string AutoCorrect = "SleepPose/AutoCorrect";
-        public const string HandLock = "SleepPose/HandLock";
-        public const string Direction = "SleepPose/Direction";
-        public const string AnchorDirection = "SleepPose/AnchorDirection";
-        public const string Correcting = "SleepPose/Correcting";
-        public const string FreeHeight = "SleepPose/FreeHeight";
-        public const string Height = "SleepPose/Height";
-        public const string AnchorX = "SleepPose/AnchorX";
-        public const string AnchorZ = "SleepPose/AnchorZ";
+        internal const string Prefix = "Nenkorori/";
+        public const string Enabled = Prefix + "Enabled";
+        public const string Preset = Prefix + "Preset";
+        public const string SelectPreset = Prefix + "SelectPreset";
+        public const string SelectDirection = Prefix + "SelectDirection";
+        public const string FootLock = Prefix + "FootLock";
+        public const string AutoRoll = Prefix + "AutoRoll";
+        public const string AutoCorrect = Prefix + "AutoCorrect";
+        public const string HandLock = Prefix + "HandLock";
+        public const string Direction = Prefix + "Direction";
+        public const string AnchorDirection = Prefix + "AnchorDirection";
+        public const string Correcting = Prefix + "Correcting";
+        public const string FreeHeight = Prefix + "FreeHeight";
+        public const string Height = Prefix + "Height";
+        public const string AnchorX = Prefix + "AnchorX";
+        public const string AnchorZ = Prefix + "AnchorZ";
         public const float MinHeight = -.5f;
         public const float MaxHeight = 1.5f;
     }

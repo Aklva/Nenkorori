@@ -6,7 +6,7 @@ using UnityEngine.Animations;
 using UnityEngine.Playables;
 using Object = UnityEngine.Object;
 
-namespace Solris.SleepPose
+namespace Solris.Nenkorori
 {
     // Sample only the temporary humanoid used for preview or build.
     internal static class SleepMotion
@@ -17,7 +17,7 @@ namespace Solris.SleepPose
         {
             var curve = AnimationUtility.GetEditorCurve(clip, Binding(key));
             if (curve == null)
-                throw new InvalidOperationException($"Sleep Pose: {clip.name} に {key} がありません。Humanoid の寝姿勢を指定してください。");
+                throw new InvalidOperationException($"[ねんころり] {clip.name} に {key} がありません。Humanoid の寝姿勢を指定してください。");
             return curve.Evaluate(time);
         }
 
@@ -30,13 +30,13 @@ namespace Solris.SleepPose
             Quaternion.AngleAxis(90 * direction, Vector3.forward) *
             Quaternion.LookRotation(Vector3.up, Vector3.back) * Quaternion.Inverse(boneToFace);
 
-        internal static AnimationClip Bake(Animator avatar, SleepPoseSlot slot, AnimationClip adjustedClip = null,
+        internal static AnimationClip Bake(Animator avatar, PoseSlot slot, AnimationClip adjustedClip = null,
             bool rollSide = false, Quaternion? headTarget = null, AnimationClip originalHead = null)
         {
             var source = adjustedClip != null ? adjustedClip : slot.clip;
             float time = source.length * (rollSide ? (slot.mirror ? 1f : 0f) : .5f);
             bool mirror = slot.mirror && !rollSide;
-            var result = new AnimationClip { name = "SleepPose " + slot.clip.name, frameRate = 60 };
+            var result = new AnimationClip { name = "Nenkorori " + slot.clip.name, frameRate = 60 };
             try
             {
                 // Kawaii's generated roll has its original pose at the midpoint.
@@ -163,7 +163,7 @@ namespace Solris.SleepPose
             {
                 Translate(trial, Vector3.up * .25f);
                 float response = (Measure(avatar, trial).hips.y - baseline.hips.y) * 4;
-                if (!(response > .001f)) throw new InvalidOperationException($"Sleep Pose: {clip.name} の高さを測定できません。");
+                if (!(response > .001f)) throw new InvalidOperationException($"[ねんころり] {clip.name} の高さを測定できません。");
                 return response;
             }
             finally { Object.DestroyImmediate(trial); }
@@ -178,7 +178,7 @@ namespace Solris.SleepPose
         internal static PoseSample Measure(Animator avatar, AnimationClip clip)
         {
             var root = avatar.transform;
-            var graph = PlayableGraph.Create("Sleep Pose sample");
+            var graph = PlayableGraph.Create("Nenkorori sample");
             try
             {
                 graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);

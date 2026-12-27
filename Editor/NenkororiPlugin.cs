@@ -8,16 +8,16 @@ using UnityEngine;
 using VRC.SDK3.Avatars.Components;
 using Object = UnityEngine.Object;
 
-[assembly: ExportsPlugin(typeof(Solris.SleepPose.SleepPosePlugin))]
+[assembly: ExportsPlugin(typeof(Solris.Nenkorori.NenkororiPlugin))]
 
-namespace Solris.SleepPose
+namespace Solris.Nenkorori
 {
-    public sealed class SleepPosePlugin : Plugin<SleepPosePlugin>
+    public sealed class NenkororiPlugin : Plugin<NenkororiPlugin>
     {
         const string PosingPlugin = "jp.unisakistudio.posingsystemeditor.posingsystemconverter";
-        internal const string PackageId = "org.solris.sleep-pose";
+        internal const string PackageId = "org.solris.nenkorori";
         public override string QualifiedName => PackageId;
-        public override string DisplayName => "Sleep Pose";
+        public override string DisplayName => "ねんころり";
 
         protected override void Configure()
         {
@@ -39,9 +39,9 @@ namespace Solris.SleepPose
         static void Build(BuildContext context)
         {
             var root = context.AvatarRootObject;
-            var active = root.GetComponentsInChildren<SleepPoseSettings>().Where(s => s.enabled).ToArray();
+            var active = root.GetComponentsInChildren<NenkororiSettings>().Where(s => s.enabled).ToArray();
             if (active.Length == 0) return;
-            if (active.Length > 1) throw new InvalidOperationException("Sleep Pose はアバターごとに1つだけ有効にしてください。");
+            if (active.Length > 1) throw new InvalidOperationException("「ねんころり」はアバターごとに1つだけ有効にしてください。");
             var settings = active[0];
             var animator = root.GetComponent<Animator>();
             Validate(settings, animator);
@@ -54,7 +54,7 @@ namespace Solris.SleepPose
             var originalHeads = settings.alignHead && settings.autoCorrection
                 ? new AnimationClip[settings.presets.Count, 4] : null;
             // Keep editor behaviours inactive while the sampling copy is created.
-            var stage = new GameObject("Sleep Pose calibration") { hideFlags = HideFlags.HideAndDontSave };
+            var stage = new GameObject("Nenkorori calibration") { hideFlags = HideFlags.HideAndDontSave };
             stage.SetActive(false);
             float unit = 0;
             bool useX = false;
@@ -77,7 +77,7 @@ namespace Solris.SleepPose
                     adjusted.TryGetValue(slot.clip, out var source);
                     if (source.clip) adjustedCount++;
                     if (originalHeads != null)
-                        originalHeads[i, d] = new AnimationClip { name = $"SleepPose Original head {i}/{d}" };
+                        originalHeads[i, d] = new AnimationClip { name = $"Nenkorori Original head {i}/{d}" };
                     var clip = clips[i, d] = SleepMotion.Bake(probe, slot, source.clip, source.side,
                         settings.alignHead ? SleepMotion.HeadTarget(d, neutralFace) : null, originalHeads?[i, d]);
                     var sample = samples[i, d] = SleepMotion.Measure(probe, clip);
@@ -85,7 +85,7 @@ namespace Solris.SleepPose
                     useX |= Mathf.Abs(sample.feet.x) > .001f;
                 }
 
-                var controller = new AnimatorController { name = "SleepPose" };
+                var controller = new AnimatorController { name = "Nenkorori" };
                 SleepBody.Build(controller, settings, clips, samples, unit, useX);
                 SleepRoll.Build(controller, probe, clips, unit, settings.blendTime);
                 var state = context.GetState<BuildState>();
@@ -100,7 +100,7 @@ namespace Solris.SleepPose
                 merge.layerType = VRCAvatarDescriptor.AnimLayerType.Base;
                 merge.layerPriority = 10000;
                 merge.pathMode = MergeAnimatorPathMode.Absolute;
-                Debug.Log($"[Sleep Pose] {settings.presets.Count} プリセットを生成しました。可愛いポーズの補正済みクリップは {adjustedCount}/{clips.Length} 枠です。");
+                Debug.Log($"[ねんころり] {settings.presets.Count} プリセットを生成しました。可愛いポーズの補正済みクリップは {adjustedCount}/{clips.Length} 枠です。");
                 state.installed = true;
                 Object.DestroyImmediate(settings);
             }
@@ -111,19 +111,19 @@ namespace Solris.SleepPose
             }
         }
 
-        internal static void Validate(SleepPoseSettings settings, Animator animator)
+        internal static void Validate(NenkororiSettings settings, Animator animator)
         {
             if (!animator || !animator.isHuman || !animator.avatar.isValid)
-                throw new InvalidOperationException("Sleep Pose には有効な Humanoid アバターが必要です。");
+                throw new InvalidOperationException("「ねんころり」には有効な Humanoid アバターが必要です。");
             if (settings.presets.Count is < 1 or > 255)
-                throw new InvalidOperationException("Sleep Pose: プリセットを1～255件登録してください。「標準を追加」で初期設定を作成できます。");
+                throw new InvalidOperationException("[ねんころり] プリセットを1～255件登録してください。「標準を追加」で初期設定を作成できます。");
             if (settings.initialPreset < 0 || settings.initialPreset >= settings.presets.Count)
-                throw new InvalidOperationException("Sleep Pose: 初期プリセットを選択してください。");
+                throw new InvalidOperationException("[ねんころり] 初期プリセットを選択してください。");
             for (int i = 0; i < settings.presets.Count; i++)
             {
                 var preset = settings.presets[i];
                 if (!preset || preset.poses?.Length != 4 || preset.poses.Any(p => p == null || !p.clip))
-                    throw new InvalidOperationException($"Sleep Pose: {i + 1} 番目のプリセットに4方向の寝姿勢を設定してください。");
+                    throw new InvalidOperationException($"[ねんころり] {i + 1} 番目のプリセットに4方向の寝姿勢を設定してください。");
             }
         }
 

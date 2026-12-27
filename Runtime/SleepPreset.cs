@@ -1,10 +1,10 @@
 using System;
 using UnityEngine;
 
-namespace Solris.SleepPose
+namespace Solris.Nenkorori
 {
     [Serializable]
-    public sealed class SleepPoseSlot
+    public sealed class PoseSlot
     {
         public AnimationClip clip;
         public bool mirror;
@@ -12,11 +12,11 @@ namespace Solris.SleepPose
         public Vector3 rotation;
     }
 
-    [CreateAssetMenu(menuName = "Sleep Pose/睡眠プリセット", fileName = "SleepPreset")]
+    [CreateAssetMenu(menuName = "ねんころり/睡眠プリセット", fileName = "SleepPreset")]
     public sealed class SleepPreset : ScriptableObject
     {
         public string displayName;
         // Circular order, also used by the two-bit direction parameter.
-        public SleepPoseSlot[] poses = { new(), new(), new(), new() };
+        public PoseSlot[] poses = { new(), new(), new(), new() };
     }
 }

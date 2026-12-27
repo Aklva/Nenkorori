@@ -1,18 +1,18 @@
 using UnityEditor.Animations;
 using UnityEngine;
-using static Solris.SleepPose.SleepParameters;
+using static Solris.Nenkorori.SleepParameters;
 using Object = UnityEngine.Object;
 
-namespace Solris.SleepPose
+namespace Solris.Nenkorori
 {
     internal static class SleepBody
     {
-        internal const string Layer = "SleepPose Body";
+        internal const string Layer = "Nenkorori Body";
 
         // Slots run back, left, prone, right. The normalized pose points along +Z.
         internal static Quaternion Yaw(int direction) => Quaternion.AngleAxis(90f * direction, Vector3.up);
 
-        internal static void Build(AnimatorController controller, SleepPoseSettings settings,
+        internal static void Build(AnimatorController controller, NenkororiSettings settings,
             AnimationClip[,] clips, PoseSample[,] samples, float unit, bool useX)
         {
             var machine = new AnimatorStateMachine { name = Layer };

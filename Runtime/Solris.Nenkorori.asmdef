@@ -1,0 +1,5 @@
+{
+  "name": "Solris.Nenkorori",
+  "rootNamespace": "Solris.Nenkorori",
+  "references": ["VRC.SDKBase"]
+}

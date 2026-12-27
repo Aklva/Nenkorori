@@ -2,11 +2,11 @@ using System.Collections.Generic;
 using UnityEngine;
 using VRC.SDKBase;
 
-namespace Solris.SleepPose
+namespace Solris.Nenkorori
 {
     [DisallowMultipleComponent]
-    [AddComponentMenu("Sleep Pose/Sleep Pose Settings")]
-    public sealed class SleepPoseSettings : MonoBehaviour, IEditorOnly
+    [AddComponentMenu("ねんころり/ねんころり設定")]
+    public sealed class NenkororiSettings : MonoBehaviour, IEditorOnly
     {
         public List<SleepPreset> presets = new();
         public int initialPreset;

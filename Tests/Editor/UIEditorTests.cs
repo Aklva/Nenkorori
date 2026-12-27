@@ -1,18 +1,33 @@
 using System.Linq;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
+using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
-namespace Solris.SleepPose.Tests
+namespace Solris.Nenkorori.Tests
 {
     public class UIEditorTests
     {
         [Test]
+        public void SetupPrefabAndBuildPluginMatchTheInstalledPackage()
+        {
+            var package = PackageInfo.FindForAssembly(typeof(NenkororiSettings).Assembly);
+            Assert.That(package.name, Is.EqualTo(NenkororiPlugin.Instance.QualifiedName));
+            Assert.That(package.displayName, Is.EqualTo(NenkororiPlugin.Instance.DisplayName));
+
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(NenkororiSetup.PrefabPath);
+            Assert.That(prefab, Is.Not.Null);
+            Assert.That(prefab.name, Is.EqualTo(package.displayName));
+            Assert.That(prefab.GetComponent<NenkororiSettings>(), Is.Not.Null);
+        }
+
+        [Test]
         public void BundledKawaiiPosesPopulateAllFourDefaultSets()
         {
-            var catalog = SleepPoseSetup.Catalog(null);
+            var catalog = NenkororiSetup.Catalog(null);
             Assert.That(catalog.Count(x => x.Clip.name.StartsWith("SitSleepUp_")), Is.GreaterThanOrEqualTo(17));
             Assert.That(catalog.Count(x => x.Clip.name.StartsWith("SitSleepDown_")), Is.GreaterThanOrEqualTo(16));
-            var presets = SleepPoseSetup.Defaults(catalog).ToList();
+            var presets = NenkororiSetup.Defaults(catalog).ToList();
             try
             {
                 Assert.That(presets.Count, Is.EqualTo(4));
@@ -46,11 +61,11 @@ namespace Solris.SleepPose.Tests
         [Test]
         public void CustomRolloverPairTakesPrecedenceOverBundledSide()
         {
-            var catalog = SleepPoseSetup.Catalog(null);
+            var catalog = NenkororiSetup.Catalog(null);
             var first = catalog.FindIndex(c => c.Clip.name == "SitSleepUp_Straight");
             var custom = catalog.First(c => c.Clip.name == "SleepRollSide_Cat").Clip;
-            catalog[first] = new SleepPoseSetup.Choice(catalog[first].Clip, "Renamed", "Group", null, custom);
-            var preset = SleepPoseSetup.Defaults(catalog).First();
+            catalog[first] = new NenkororiSetup.Choice(catalog[first].Clip, "Renamed", "Group", null, custom);
+            var preset = NenkororiSetup.Defaults(catalog).First();
             try
             {
                 Assert.AreSame(custom, preset.poses[1].clip);
@@ -69,7 +84,7 @@ namespace Solris.SleepPose.Tests
                 var order = Enumerable.Range(0, 4).ToList();
                 order.RemoveAt(from);
                 order.Insert(to, from);
-                var selected = SleepPoseInspector.MovedIndex(initial, from, to);
+                var selected = NenkororiInspector.MovedIndex(initial, from, to);
                 Assert.That(order[selected], Is.EqualTo(initial));
             }
         }
@@ -77,17 +92,17 @@ namespace Solris.SleepPose.Tests
         [Test]
         public void ScrubberInterpolatesAdjacentClipsAndWrapsAtProne()
         {
-            Assert.That(SleepPosePreview.Weight(0, 0), Is.EqualTo(1));
-            Assert.That(SleepPosePreview.Weight(1, -90), Is.EqualTo(1));
-            Assert.That(SleepPosePreview.Weight(2, -180), Is.EqualTo(1));
-            Assert.That(SleepPosePreview.Weight(2, 180), Is.EqualTo(1));
-            Assert.That(SleepPosePreview.Weight(3, 90), Is.EqualTo(1));
+            Assert.That(NenkororiPreview.Weight(0, 0), Is.EqualTo(1));
+            Assert.That(NenkororiPreview.Weight(1, -90), Is.EqualTo(1));
+            Assert.That(NenkororiPreview.Weight(2, -180), Is.EqualTo(1));
+            Assert.That(NenkororiPreview.Weight(2, 180), Is.EqualTo(1));
+            Assert.That(NenkororiPreview.Weight(3, 90), Is.EqualTo(1));
             for (var angle = -180; angle <= 180; angle++)
             {
-                var weights = Enumerable.Range(0, 4).Select(i => SleepPosePreview.Weight(i, angle)).ToArray();
+                var weights = Enumerable.Range(0, 4).Select(i => NenkororiPreview.Weight(i, angle)).ToArray();
                 Assert.That(weights.Sum(), Is.EqualTo(1).Within(.00001f));
                 Assert.That(weights.Count(w => w > 0), Is.LessThanOrEqualTo(2));
-                Assert.That(weights[SleepPosePreview.NearestDirection(angle)], Is.EqualTo(weights.Max()));
+                Assert.That(weights[NenkororiPreview.NearestDirection(angle)], Is.EqualTo(weights.Max()));
             }
         }
     }

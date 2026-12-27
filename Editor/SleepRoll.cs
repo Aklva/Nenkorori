@@ -5,10 +5,10 @@ using UnityEditor.Animations;
 using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
-using static Solris.SleepPose.SleepParameters;
+using static Solris.Nenkorori.SleepParameters;
 using Object = UnityEngine.Object;
 
-namespace Solris.SleepPose
+namespace Solris.Nenkorori
 {
     // Correct the nonlinear motion of a point on the skeleton during a linear
     // Animator crossfade. Only the root delta is baked, in the body's own axes.
@@ -16,7 +16,7 @@ namespace Solris.SleepPose
     internal static class SleepRoll
     {
         const int Steps = 24;
-        internal const string Layer = "SleepPose Roll offset";
+        internal const string Layer = "Nenkorori Roll offset";
 
         internal static void Build(AnimatorController controller, Animator rig, AnimationClip[,] clips,
             float unit, float seconds)
@@ -25,7 +25,7 @@ namespace Solris.SleepPose
             var machine = new AnimatorStateMachine { name = Layer };
             controller.AddLayer(new AnimatorControllerLayer { name = Layer, stateMachine = machine,
                 defaultWeight = 1, blendingMode = AnimatorLayerBlendingMode.Additive });
-            var zero = PosingSystemConverter.RootOffsetClip(Vector3.zero, Quaternion.identity, "SleepPose Neutral");
+            var zero = PosingSystemConverter.RootOffsetClip(Vector3.zero, Quaternion.identity, "Nenkorori Neutral");
             AnimatorState State(string name, Motion motion)
             {
                 var state = machine.AddState(name);
@@ -97,7 +97,7 @@ namespace Solris.SleepPose
         static (AnimationClip free, AnimationClip locked) Bake(Animator rig, AnimationClip a, AnimationClip b,
             int from, int to, float unit, AnimationClip zero)
         {
-            var graph = PlayableGraph.Create("SleepPose roll sampling");
+            var graph = PlayableGraph.Create("Nenkorori roll sampling");
             try
             {
                 graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
@@ -152,7 +152,7 @@ namespace Solris.SleepPose
                         for (int axis = 0; axis < 4; axis++) curves[3 + axis].AddKey(t, turn[axis]);
                     }
                     var result = Object.Instantiate(zero);
-                    result.name = $"SleepPose Roll {a.name} {from}-{to} {(locked ? "fixed" : "free")}";
+                    result.name = $"Nenkorori Roll {a.name} {from}-{to} {(locked ? "fixed" : "free")}";
                     for (int axis = 0; axis < curves.Length; axis++)
                     {
                         var property = axis < 3 ? "RootT." + "xyz"[axis] : "RootQ." + "xyzw"[axis - 3];

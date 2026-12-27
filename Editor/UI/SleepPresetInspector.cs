@@ -4,15 +4,15 @@ using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using VRC.SDK3.Avatars.Components;
-using Choice = Solris.SleepPose.SleepPoseSetup.Choice;
+using Choice = Solris.Nenkorori.NenkororiSetup.Choice;
 
-namespace Solris.SleepPose
+namespace Solris.Nenkorori
 {
     [CustomEditor(typeof(SleepPreset))]
     internal sealed class SleepPresetInspector : Editor
     {
         internal static readonly string[] Directions = { "仰向け", "左向き", "うつ伏せ", "右向き" };
-        internal SleepPoseSettings Settings;
+        internal NenkororiSettings Settings;
         GameObject Avatar => Settings ? Settings.GetComponentInParent<VRCAvatarDescriptor>(true)?.gameObject : null;
         List<Choice> choices;
         int direction;
@@ -29,7 +29,7 @@ namespace Solris.SleepPose
             serializedObject.Update();
             EditorGUILayout.PropertyField(serializedObject.FindProperty("displayName"), new GUIContent("メニュー表示名"));
             var slots = serializedObject.FindProperty("poses");
-            choices ??= SleepPoseSetup.Catalog(Avatar);
+            choices ??= NenkororiSetup.Catalog(Avatar);
             using (new EditorGUILayout.HorizontalScope())
             {
                 for (var i = 0; i < 4; i++)
@@ -83,13 +83,13 @@ namespace Solris.SleepPose
             if (!Avatar) return;
             using (new EditorGUI.DisabledScope(preset.poses.Any(p => !p.clip)))
                 if (GUILayout.Button("寝返りをプレビュー", GUILayout.Height(26)))
-                    SleepPosePreview.Open(Avatar, Settings, preset, direction);
+                    NenkororiPreview.Open(Avatar, Settings, preset, direction);
         }
 
         void Choose(Rect rect)
         {
             serializedObject.ApplyModifiedProperties();
-            choices = SleepPoseSetup.Catalog(Avatar);
+            choices = NenkororiSetup.Catalog(Avatar);
             PopupWindow.Show(rect, new Picker((SleepPreset)target, direction, choices));
         }
 

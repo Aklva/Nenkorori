@@ -5,10 +5,10 @@ using NUnit.Framework;
 using UnityEditor.Animations;
 using UnityEngine;
 using VRC.SDK3.Avatars.ScriptableObjects;
-using static Solris.SleepPose.SleepParameters;
+using static Solris.Nenkorori.SleepParameters;
 using Control = VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionsMenu.Control;
 
-namespace Solris.SleepPose.Tests
+namespace Solris.Nenkorori.Tests
 {
     public sealed class IntegrationTests
     {
@@ -38,13 +38,13 @@ namespace Solris.SleepPose.Tests
             host.parameters.Add(new ParameterConfig { nameOrPrefix = "rbs_enable_suimin" });
             host.parameters.Add(new ParameterConfig { nameOrPrefix = "rbs_foot_anchor" });
             child.AddComponent<ModularAvatarMergeAnimator>().animator = controller;
-            SleepPosePlugin.ExcludeRbs(avatar);
+            NenkororiPlugin.ExcludeRbs(avatar);
             Assert.AreEqual(1, avatar.transform.childCount);
             controller.AddParameter("rbs_foot_anchor", AnimatorControllerParameterType.Bool);
             var copy = Object.Instantiate(avatar);
             try
             {
-                SleepPosePlugin.ExcludeRbs(copy);
+                NenkororiPlugin.ExcludeRbs(copy);
                 Assert.AreEqual(0, copy.transform.childCount);
                 Assert.AreEqual(1, avatar.transform.childCount);
             }
@@ -100,7 +100,7 @@ namespace Solris.SleepPose.Tests
         [Test]
         public void FourPresetMenuUsesTwoBitsForTheAnchorAndThirtyFourInTotal()
         {
-            var settings = avatar.AddComponent<SleepPoseSettings>();
+            var settings = avatar.AddComponent<NenkororiSettings>();
             for (int i = 0; i < 4; i++) settings.presets.Add(ScriptableObject.CreateInstance<SleepPreset>());
             SleepMenu.Install(settings, controller, false);
             try
@@ -122,7 +122,7 @@ namespace Solris.SleepPose.Tests
         [Test]
         public void PresetPagesReserveZeroForReleaseAndFitEightControls()
         {
-            var settings = avatar.AddComponent<SleepPoseSettings>();
+            var settings = avatar.AddComponent<NenkororiSettings>();
             settings.autoCorrection = false;
             for (int i = 0; i < 16; i++)
             {
@@ -134,7 +134,10 @@ namespace Solris.SleepPose.Tests
             var root = avatar.GetComponent<ModularAvatarMenuInstaller>().menuToAppend;
             try
             {
-                var menu = root.controls.Single().subMenu;
+                var entry = root.controls.Single();
+                Assert.AreEqual("ねんころり", entry.name);
+                var menu = entry.subMenu;
+                Assert.AreEqual(Enabled, menu.controls.Single(c => c.name == "睡眠モード").parameter.name);
                 Assert.IsFalse(menu.controls.Any(c => c.parameter?.name == AutoCorrect));
                 var page = menu.controls.Single(c => c.name == "プリセット").subMenu;
                 int count = 0;

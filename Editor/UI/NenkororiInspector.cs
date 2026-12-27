@@ -5,16 +5,16 @@ using UnityEditorInternal;
 using UnityEngine;
 using VRC.SDK3.Avatars.Components;
 
-namespace Solris.SleepPose
+namespace Solris.Nenkorori
 {
-    [CustomEditor(typeof(SleepPoseSettings))]
-    internal sealed class SleepPoseInspector : Editor
+    [CustomEditor(typeof(NenkororiSettings))]
+    internal sealed class NenkororiInspector : Editor
     {
         ReorderableList list;
         SerializedProperty presets, initial;
         Editor presetInspector;
         bool showRoll = true, showCorrection = true;
-        SleepPoseSettings Settings => (SleepPoseSettings)target;
+        NenkororiSettings Settings => (NenkororiSettings)target;
 
         void OnEnable()
         {
@@ -100,7 +100,7 @@ namespace Solris.SleepPose
                 if (GUILayout.Button("標準を追加"))
                 {
                     serializedObject.ApplyModifiedProperties();
-                    SleepPoseSetup.AddDefaults(Settings, SleepPoseSetup.Catalog(avatar ? avatar.gameObject : null));
+                    NenkororiSetup.AddDefaults(Settings, NenkororiSetup.Catalog(avatar ? avatar.gameObject : null));
                     serializedObject.Update();
                     if (list.index < 0) list.index = initial.intValue;
                 }

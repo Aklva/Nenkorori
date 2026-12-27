@@ -3,14 +3,14 @@ using nadena.dev.modular_avatar.core;
 using UnityEditor.Animations;
 using UnityEngine;
 using VRC.SDK3.Avatars.ScriptableObjects;
-using static Solris.SleepPose.SleepParameters;
+using static Solris.Nenkorori.SleepParameters;
 using Control = VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionsMenu.Control;
 
-namespace Solris.SleepPose
+namespace Solris.Nenkorori
 {
     internal static class SleepMenu
     {
-        internal static void Install(SleepPoseSettings settings, AnimatorController controller, bool useX)
+        internal static void Install(NenkororiSettings settings, AnimatorController controller, bool useX)
         {
             var host = settings.gameObject;
             var parameters = host.AddComponent<ModularAvatarParameters>();
@@ -62,8 +62,8 @@ namespace Solris.SleepPose
 
             var installer = host.AddComponent<ModularAvatarMenuInstaller>();
             installer.menuToAppend = ScriptableObject.CreateInstance<VRCExpressionsMenu>();
-            installer.menuToAppend.name = "SleepPose";
-            var menu = AddSubmenu(installer.menuToAppend, "睡眠");
+            installer.menuToAppend.name = "ねんころり";
+            var menu = AddSubmenu(installer.menuToAppend, "ねんころり");
             Toggle(menu, "睡眠モード", Enabled);
             Toggle(menu, "脚固定", FootLock);
             Toggle(menu, "手固定", HandLock);

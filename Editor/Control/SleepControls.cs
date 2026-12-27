@@ -4,23 +4,23 @@ using nadena.dev.modular_avatar.core;
 using UnityEditor.Animations;
 using UnityEngine;
 using VRC.SDK3.Avatars.Components;
-using static Solris.SleepPose.SleepParameters;
+using static Solris.Nenkorori.SleepParameters;
 using static UnityEditor.Animations.AnimatorConditionMode;
 using Change = VRC.SDKBase.VRC_AvatarParameterDriver.ChangeType;
 using Parameter = VRC.SDKBase.VRC_AvatarParameterDriver.Parameter;
 using Tracking = VRC.SDKBase.VRC_AnimatorTrackingControl.TrackingType;
 
-namespace Solris.SleepPose
+namespace Solris.Nenkorori
 {
     internal static class SleepControls
     {
-        internal const string LiveHeight = "SleepPose/LiveHeight";
-        const string Local = "IsLocal", NewPose = "SleepPose/NewPose", Rolling = "SleepPose/Rolling";
-        const string RollMode = "SleepPose/RollMode";
+        internal const string LiveHeight = Prefix + "LiveHeight";
+        const string Local = "IsLocal", NewPose = Prefix + "NewPose", Rolling = Prefix + "Rolling";
+        const string RollMode = Prefix + "RollMode";
         const int Inactive = 0, HeadOnly = 1, WithHeading = 2;
         const float Valid = .001f;
 
-        internal static void Build(AnimatorController controller, Animator avatar, SleepPoseSettings settings,
+        internal static void Build(AnimatorController controller, Animator avatar, NenkororiSettings settings,
             PoseSample[,] samples, Quaternion neutralFace, AnimationClip[,] originalHeads)
         {
             var chest = avatar.GetBoneTransform(HumanBodyBones.UpperChest);
@@ -30,10 +30,10 @@ namespace Solris.SleepPose
             Build(controller, sensors, settings, samples, originalHeads);
         }
 
-        internal static void Build(AnimatorController controller, SleepSensors sensors, SleepPoseSettings settings,
+        internal static void Build(AnimatorController controller, SleepSensors sensors, NenkororiSettings settings,
             PoseSample[,] samples, AnimationClip[,] originalHeads = null)
         {
-            var fx = new AnimatorController { name = "SleepPose Sensors" };
+            var fx = new AnimatorController { name = "Nenkorori Sensors" };
             var merge = sensors.root.gameObject.AddComponent<ModularAvatarMergeAnimator>();
             merge.animator = fx;
             merge.layerType = VRCAvatarDescriptor.AnimLayerType.FX;
@@ -78,7 +78,7 @@ namespace Solris.SleepPose
 
         static AnimatorStateMachine Layer(AnimatorController controller, string name, AvatarMask mask = null)
         {
-            var machine = new AnimatorStateMachine { name = "SleepPose " + name };
+            var machine = new AnimatorStateMachine { name = "Nenkorori " + name };
             controller.AddLayer(new AnimatorControllerLayer
                 { name = machine.name, defaultWeight = 1, stateMachine = machine, avatarMask = mask });
             return machine;
@@ -108,7 +108,7 @@ namespace Solris.SleepPose
             transition.exitTime = 1;
             from.speed = 1f / Mathf.Max(.01f, seconds);
             if (from.motion != null) return; // Existing one-second constant clip.
-            var clock = "SleepPose/Clock/" + from.name;
+            var clock = Prefix + "Clock/" + from.name;
             controller.AddParameter(clock, AnimatorControllerParameterType.Float);
             var clip = new AnimationClip { name = from.name };
             clip.SetCurve("", typeof(Animator), clock, AnimationCurve.Linear(0, 0, 1, 1));
@@ -189,7 +189,7 @@ namespace Solris.SleepPose
             }
         }
 
-        static void Heights(AnimatorController fx, PoseSample[,] samples, SleepPoseSettings settings)
+        static void Heights(AnimatorController fx, PoseSample[,] samples, NenkororiSettings settings)
         {
             var machine = Layer(fx, "Height");
             var idle = machine.AddState("Off");
@@ -280,7 +280,7 @@ namespace Solris.SleepPose
         static AnimatorCondition AlongBed() => Check(SleepSensors.CrownAlongBed, Greater,
             .5f + Mathf.Cos(40 * Mathf.Deg2Rad) / SleepSensors.DirectionSpan);
 
-        static void Heading(AnimatorController fx, SleepSensors sensors, SleepPoseSettings settings)
+        static void Heading(AnimatorController fx, SleepSensors sensors, NenkororiSettings settings)
         {
             fx.AddParameter(RollMode, AnimatorControllerParameterType.Int);
             fx.AddParameter("AFK", AnimatorControllerParameterType.Bool);
@@ -362,7 +362,7 @@ namespace Solris.SleepPose
         static float Projection(float degrees) =>
             .5f + Mathf.Sin(degrees * Mathf.Deg2Rad) / SleepSensors.DirectionSpan;
 
-        static void Turn(AnimatorController fx, SleepPoseSettings settings)
+        static void Turn(AnimatorController fx, NenkororiSettings settings)
         {
             var machine = Layer(fx, "Roll");
             var idle = machine.AddState("Observe");
@@ -436,7 +436,7 @@ namespace Solris.SleepPose
                 Check(SleepSensors.Ear, Less, Projection(-Confirm(settings.rollAngle))));
         }
 
-        static void Correction(AnimatorController fx, SleepPoseSettings settings)
+        static void Correction(AnimatorController fx, NenkororiSettings settings)
         {
             var machine = Layer(fx, "Correction");
             var idle = machine.AddState("Off");
@@ -592,7 +592,7 @@ namespace Solris.SleepPose
 
             // During a correction the animation takes back the head. Restore just
             // its authored muscles, sharing the same clip across all anchor yaws.
-            var mask = new AvatarMask { name = "SleepPose Head" };
+            var mask = new AvatarMask { name = "Nenkorori Head" };
             for (var part = AvatarMaskBodyPart.Root; part < AvatarMaskBodyPart.LastBodyPart; part++)
                 mask.SetHumanoidBodyPartActive(part, part == AvatarMaskBodyPart.Head);
             var machine = Layer(controller, "Head", mask);

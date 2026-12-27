@@ -4,12 +4,12 @@ using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
 
-namespace Solris.SleepPose
+namespace Solris.Nenkorori
 {
-    internal sealed class SleepPosePreview : EditorWindow
+    internal sealed class NenkororiPreview : EditorWindow
     {
         GameObject source;
-        SleepPoseSettings settings;
+        NenkororiSettings settings;
         SleepPreset preset;
         PreviewRenderUtility preview;
         Animator animator;
@@ -22,9 +22,9 @@ namespace Solris.SleepPose
         bool playing, lockFeet, floor = true, markHead;
         double time;
 
-        internal static void Open(GameObject avatar, SleepPoseSettings settings, SleepPreset preset, int direction)
+        internal static void Open(GameObject avatar, NenkororiSettings settings, SleepPreset preset, int direction)
         {
-            var window = GetWindow<SleepPosePreview>("寝返りプレビュー");
+            var window = GetWindow<NenkororiPreview>("寝返りプレビュー");
             window.minSize = new Vector2(440, 350);
             window.source = avatar;
             window.settings = settings;
@@ -51,7 +51,7 @@ namespace Solris.SleepPose
             {
                 preview = new PreviewRenderUtility();
                 // Keep the copy inactive until all editor behaviours have been disabled.
-                var stage = new GameObject("Sleep Pose Preview") { hideFlags = HideFlags.HideAndDontSave };
+                var stage = new GameObject("Nenkorori Preview") { hideFlags = HideFlags.HideAndDontSave };
                 stage.SetActive(false);
                 preview.AddSingleGO(stage);
                 var clone = Instantiate(source, stage.transform, false);
@@ -78,7 +78,7 @@ namespace Solris.SleepPose
                     for (int i = 0; i < motions.Length; i++)
                         if (i != anchorDirection) SleepMotion.MatchFeet(animator, motions[i], feet);
                 }
-                graph = PlayableGraph.Create("Sleep Pose Preview");
+                graph = PlayableGraph.Create("Nenkorori Preview");
                 graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
                 mixer = AnimationMixerPlayable.Create(graph, motions.Length);
                 AnimationPlayableOutput.Create(graph, "Pose", animator).SetSourcePlayable(mixer);

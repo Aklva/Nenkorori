@@ -8,16 +8,16 @@ using VRC.Dynamics;
 using VRC.SDK3.Dynamics.Contact.Components;
 using VRC.SDK3.Dynamics.Constraint.Components;
 using VRC.SDKBase;
-using static Solris.SleepPose.SleepParameters;
+using static Solris.Nenkorori.SleepParameters;
 using Tracking = VRC.SDKBase.VRC_AnimatorTrackingControl.TrackingType;
 
-namespace Solris.SleepPose.Tests
+namespace Solris.Nenkorori.Tests
 {
     // Run the generated state machines with Unity's clock and transitions.
     // The client normally supplies sensor values and responds to SDK driver callbacks.
     public sealed class ControlTests
     {
-        SleepPoseSettings settings;
+        NenkororiSettings settings;
         SleepSensors sensors;
         Animator animator;
         AnimatorController controller, fx;
@@ -33,7 +33,7 @@ namespace Solris.SleepPose.Tests
                 bone.SetParent(avatar.transform, false);
                 return bone;
             }
-            settings = avatar.AddComponent<SleepPoseSettings>();
+            settings = avatar.AddComponent<NenkororiSettings>();
             settings.autoCorrection = true;
             settings.correctionDelay = .4f;
             settings.correctionHold = .6f;
@@ -173,7 +173,7 @@ namespace Solris.SleepPose.Tests
         // of the same state. A timed clip would pulse longer at higher rates.
         int HipFrames(int frames, int fps = 60)
         {
-            int layer = animator.GetLayerIndex("SleepPose Legs");
+            int layer = animator.GetLayerIndex("Nenkorori Legs");
             var states = fx.layers[layer].stateMachine.states.Select(s => s.state).ToDictionary(s => s.nameHash);
             int count = 0;
             for (int i = 0; i < frames; i++)
@@ -692,7 +692,7 @@ namespace Solris.SleepPose.Tests
             animator.SetBool(FootLock, true);
             const string robot = "Packages/com.vrchat.avatars/Samples/Dynamics/Robot Avatar/Tutorial_Robot_Avatar_Dynamics_Demo_v1.fbx";
             var root = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(robot));
-            var presets = SleepPoseSetup.Defaults(SleepPoseSetup.Catalog(null)).ToList();
+            var presets = NenkororiSetup.Defaults(NenkororiSetup.Catalog(null)).ToList();
             try
             {
                 var rig = root.GetComponent<Animator>();

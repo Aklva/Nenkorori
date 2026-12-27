@@ -1,10 +1,10 @@
 {
-  "name": "Solris.SleepPose.Tests",
-  "rootNamespace": "Solris.SleepPose.Tests",
+  "name": "Solris.Nenkorori.Tests",
+  "rootNamespace": "Solris.Nenkorori.Tests",
   "includePlatforms": ["Editor"],
   "references": [
-    "Solris.SleepPose",
-    "Solris.SleepPose.Editor",
+    "Solris.Nenkorori",
+    "Solris.Nenkorori.Editor",
     "VRC.SDKBase",
     "VRC.SDK3A",
     "nadena.dev.ndmf",

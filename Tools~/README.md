@@ -36,11 +36,10 @@ $work = Join-Path $env:TEMP "Nenkorori-tests-$([guid]::NewGuid())"
 
 ポーズシステムのマイナー版の上限を緩める場合は、可愛いポーズと一緒に更新した構成で確認する。特に16枠の補正クリップ、4つのロック、呼吸の切り替え、同期量を確認する。最後に手元のアバターで README の実機確認を行う。
 
-## GitHub Releases への配布準備
+## GitHub Releases と Aklva VPM への公開
 
-1. 初回は GitHub リポジトリの Actions 変数 `VPM_AUTHOR_EMAIL` に公開連絡先を設定する。配布先は `Aklva/Nenkorori` を想定している。
-2. `package.json` の版を決め、変更をコミットする。Pull Request と main への push ではテスト用メールを使って ZIP とリストを検証する。
-3. 配布するコミットに対して Actions の **VPM package** を手動実行する。既存の安定版リリースがあれば、最新の `index.json` を取得して履歴を引き継ぐ。リストの取得失敗時は履歴を破棄せず停止する。
-4. 成果物 **Nenkorori-VPM** を展開し、中の ZIP と `index.json` を確認する。このディレクトリを上記 `-Directory` に指定して再試験する。ワークフローは読み取り専用で、タグ作成や公開は行わない。
-5. 公開するときは同じコミットの `v<version>` タグのリリースに、`org.solris.nenkorori-<version>.zip` と `index.json` の2ファイルを添付する。リストの参照先は [最新の安定版リリース](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) である。先行リリース専用の版はこの手順の対象外。
-6. 公開後の登録先は `https://github.com/Aklva/Nenkorori/releases/latest/download/index.json`。配布元が登録された新規プロジェクトでの導入と、既存プロジェクトの複製での更新を確認する。旧 ID と新 ID の併存、共有プリセットと Prefab の参照、アンインストール後の状態も確認する。
+1. `package.json` の版を決め、変更をコミットする。Pull Request と main への push で ZIP とリストを検証する。作者のメール欄はリポジトリ所有者の GitHub noreply アドレスを使う。公開用の連絡先を別に用意する場合は Actions 変数 `VPM_AUTHOR_EMAIL` を設定する。
+2. 配布前に成果物を確認する場合は、Actions の **VPM package** を手動実行する。既存の安定版があれば最新の `index.json` から履歴を引き継ぐ。成果物を展開して上記の `-Directory` に指定できる。手動実行では公開しない。
+3. 検証済みのコミットを main に push し、`v<version>` のタグを作成して push する。新規タグと `package.json` の版が一致すると、検証済みの ZIP と単体リストを GitHub Releases に公開する。
+4. [Aklva VPM の Build Repo Listing](https://github.com/Aklva/vpm/actions/workflows/build-listing.yml) を main で実行し、`https://aklva.github.io/vpm/index.json` で新しい版と ZIP のハッシュを確認する。
+5. 新規プロジェクトへの導入と既存プロジェクトの複製での更新を確認する。旧 ID が残っていないこと、共有プリセットと Prefab の参照、アンインストール後の状態も確認する。

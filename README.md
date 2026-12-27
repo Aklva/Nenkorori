@@ -16,7 +16,7 @@ VRChat のアバターの向きと頭の傾きに合わせて4方向の寝姿勢
 Unity 2022.3.22f1 の Avatars プロジェクトを使用します。アバター、モーション、RBS の素材は同梱していません。
 
 1. [可愛いポーズ](https://yunisaki.booth.pm/items/5479202) を購入者向けの手順で初回導入し、ゆにさきポーズシステムと一緒に更新できる状態にします。[Modular Avatar の配布元](https://modular-avatar.nadena.dev/docs/intro) も登録してください。依存パッケージが見つからない場合は、各製品の配布元と下表の対応範囲を確認します。
-2. **VPM** では公開後に配布ページで案内するリストを VCC または ALCOM に登録し、対象プロジェクトに「ねんころり」を追加します。**ZIP** を使う場合は依存パッケージを先に導入し、配布用 ZIP を作業用フォルダーに展開します。Unity の **Window → Package Manager → ＋ → Add package from disk…** で、このフォルダーの `package.json` を選びます。参照するフォルダーは導入後も残してください。両方式を同じプロジェクトで併用しないでください。
+2. **VPM** では [Aklva VPM](https://aklva.github.io/vpm/) の **Add to VCC** から登録し、対象プロジェクトに「ねんころり」を追加します。VCC または ALCOM に手動で登録する URL は `https://aklva.github.io/vpm/index.json` です。**ZIP** を使う場合は依存パッケージを先に導入し、[配布用 ZIP](https://github.com/Aklva/Nenkorori/releases/latest) を作業用フォルダーに展開します。Unity の **Window → Package Manager → ＋ → Add package from disk…** で、このフォルダーの `package.json` を選びます。参照するフォルダーは導入後も残してください。両方式を同じプロジェクトで併用しないでください。
 3. Hierarchy で対象アバターを選び、**GameObject → ねんころり → 睡眠ポーズを追加** を実行します。直下に「ねんころり」ができ、Inspector に初期プリセット4件が表示されます。再実行すると既存の設定を選択します。
 4. Inspector で姿勢を確認し、VRChat SDK の Build & Test で試します。ビルド前に「可愛いポーズ」側でプレビルドを求められた場合は、その設定を更新してください。
 

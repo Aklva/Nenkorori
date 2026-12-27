@@ -3,6 +3,7 @@ name: VPM package
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -13,12 +14,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Read the last published listing
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -31,19 +32,45 @@ jobs:
       - name: Build and check the ZIP and listing
         shell: pwsh
         env:
-          AUTHOR_EMAIL: ${{ github.event_name == 'workflow_dispatch' && vars.VPM_AUTHOR_EMAIL || '' }}
+          AUTHOR_EMAIL: ${{ vars.VPM_AUTHOR_EMAIL }}
         run: |
-          $email = if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
-            if (!$env:AUTHOR_EMAIL) { throw 'Set the public VPM_AUTHOR_EMAIL repository variable.' }
-            $env:AUTHOR_EMAIL
-          } else { 'ci@example.invalid' }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
+            throw 'The release tag must match package.json.'
+          }
+          $email = if ($env:AUTHOR_EMAIL) { $env:AUTHOR_EMAIL } else {
+            "$env:GITHUB_REPOSITORY_OWNER_ID+$env:GITHUB_REPOSITORY_OWNER@users.noreply.github.com"
+          }
           $previous = if (Test-Path 'previous/index.json') { 'previous/index.json' }
           & ./Tools~/Build-Package.ps1 -AuthorEmail $email -OutputDirectory dist -PreviousListing $previous
           & ./Tools~/Test-Package.ps1 -Directory dist
 
-      - uses: actions/upload-artifact@v7
-        if: github.event_name == 'workflow_dispatch'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
         with:
-          name: Nenkorori-VPM
+          name: Nenkorori-VPM-${{ github.run_id }}
           path: dist/
           if-no-files-found: error
+          overwrite: true
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Nenkorori-VPM-${{ github.run_id }}
+          digest-mismatch: error
+      - name: Publish the verified tag for Aklva VPM
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "ねんころり $GITHUB_REF_NAME" \
+            "org.solris.nenkorori-${GITHUB_REF_NAME#v}.zip" index.json

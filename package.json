@@ -4,8 +4,10 @@
   "version": "0.4.0",
   "license": "MIT",
   "author": {
-    "name": "Aklva"
+    "name": "Aklva",
+    "url": "https://github.com/Aklva"
   },
+  "repo": "https://aklva.github.io/vpm/index.json",
   "unity": "2022.3",
   "description": "可愛いポーズツールの寝姿勢を使った自動寝返り、足固定、姿勢矯正",
   "vpmDependencies": {

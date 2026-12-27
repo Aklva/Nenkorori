@@ -52,6 +52,10 @@ namespace Solris.Nenkorori.Tests
                     head = new Vector3(0, .3f, 0), hips = new Vector3(0, .2f, .4f),
                     feet = new Vector3(0, .1f, .8f + .1f * d - .2f * p), headRotation = Quaternion.identity
                 };
+            var offset = settings.presets[1].poses[2].position = new Vector3(.1f, 0, .04f);
+            samples[1, 2].head += offset;
+            samples[1, 2].hips += offset;
+            samples[1, 2].feet += offset;
             sensors = new SleepSensors(avatar.transform, Bone("Head"), Bone("Hip"), Bone("Chest"), settings,
                 Quaternion.identity);
             controller = new AnimatorController();
@@ -855,6 +859,22 @@ namespace Solris.Nenkorori.Tests
                 foreach (var preset in presets) Object.DestroyImmediate(preset);
                 Object.DestroyImmediate(root);
             }
+        }
+
+        [Test]
+        public void PresetChangeKeepsTheAdjustmentInAvatarSpaceAfterALockedRoll()
+        {
+            animator.SetBool(AutoRoll, false);
+            animator.SetInteger(Direction, 1);
+            animator.SetBool(FootLock, true);
+            Tick(.2f);
+            animator.SetInteger(Direction, 2);
+            Tick(.2f);
+            animator.SetInteger(Preset, 1);
+            Tick(.2f);
+            var anchor = new Vector3(animator.GetFloat(AnchorX), 0, animator.GetFloat(AnchorZ)) * 2;
+            var expected = Vector3.right * .8f + settings.presets[1].poses[2].position;
+            Assert.That(Vector3.Distance(SleepBody.Yaw(1) * anchor, expected), Is.LessThan(.001f));
         }
 
         [Test]

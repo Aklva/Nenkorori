@@ -12,6 +12,11 @@ namespace Solris.Nenkorori
         // Slots run back, left, prone, right. The normalized pose points along +Z.
         internal static Quaternion Yaw(int direction) => Quaternion.AngleAxis(90f * direction, Vector3.up);
 
+        // Baking centers the head at the slot's X/Z offset. The anchor tree
+        // rotates bed coordinates, so only the head-to-feet vector turns.
+        internal static Vector3 Anchor(PoseSample sample, int direction) =>
+            sample.feet - sample.head + Quaternion.Inverse(Yaw(direction)) * sample.head;
+
         internal static void Build(AnimatorController controller, NenkororiSettings settings,
             AnimationClip[,] clips, PoseSample[,] samples, float unit, bool useX)
         {
@@ -53,7 +58,7 @@ namespace Solris.Nenkorori
                     state.writeDefaultValues = true;
                     var slot = settings.presets[preset].poses[direction];
                     state.motion = MotionFor(clips[preset, direction], samples[preset, direction],
-                        unit, anchor.HasValue, useX, slot.position.y, Yaw(anchor ?? direction));
+                        unit, anchor.HasValue, useX, slot.position, Yaw(anchor ?? direction));
                     var transition = Enter(state, true);
                     transition.AddCondition(AnimatorConditionMode.Equals, preset, Preset);
                     transition.AddCondition(AnimatorConditionMode.Equals, direction, Direction);
@@ -70,7 +75,7 @@ namespace Solris.Nenkorori
         // Both trees use the same muscle curves. Free height places the head at the
         // measured height. Locked coordinates refer to the midpoint between ankles.
         static Motion MotionFor(AnimationClip pose, PoseSample sample, float unit, bool locked,
-            bool useX, float heightAdjustment, Quaternion heading)
+            bool useX, Vector3 adjustment, Quaternion heading)
         {
             AnimationClip At(Vector3 delta)
             {
@@ -81,7 +86,9 @@ namespace Solris.Nenkorori
             }
             if (!locked)
             {
-                Motion Follow(float y) => At(Vector3.up * (y - sample.head.y + heightAdjustment));
+                // Place rotates the whole clip. Keep the requested displacement in avatar space.
+                var offset = Quaternion.Inverse(heading) * adjustment - sample.head;
+                Motion Follow(float y) => At(Vector3.up * y + offset);
                 return Blend(FreeHeight, Follow(MinHeight), Follow(MaxHeight));
             }
 

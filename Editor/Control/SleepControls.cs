@@ -265,21 +265,38 @@ namespace Solris.Nenkorori
         {
             var machine = Layer(fx, "Foot position");
             var idle = machine.AddState("Off");
+            var changed = machine.AddState("Change preset");
             When(machine.AddAnyStateTransition(idle), Check(Enabled, IfNot));
             When(machine.AddAnyStateTransition(idle), Check(FootLock, IfNot));
             for (int p = 0; p < samples.GetLength(0); ++p)
             {
                 var held = machine.AddState($"Fixed {p}");
-                Go(held, idle, Check(Preset, NotEqual, p));
+                Go(held, changed, Check(Preset, NotEqual, p));
                 for (int d = 0; d < 4; ++d)
                 {
-                    var capture = machine.AddState($"Reach {p}-{d}");
-                    var feet = samples[p, d].feet;
-                    Drive(capture, Set(AnchorX, Mathf.Clamp(feet.x / 2, -1, 1)),
-                        Set(AnchorZ, Mathf.Clamp(feet.z / 2, -1, 1)));
-                    Go(idle, capture, Check(Local, If), Check(Enabled, If), Check(FootLock, If),
-                        Check(Preset, AnimatorConditionMode.Equals, p), Check(Direction, AnimatorConditionMode.Equals, d));
-                    Go(capture, held, Check(FootLock, If));
+                    var sample = samples[p, d];
+                    var preset = Check(Preset, AnimatorConditionMode.Equals, p);
+                    var direction = Check(Direction, AnimatorConditionMode.Equals, d);
+                    AnimatorState Capture(int anchor)
+                    {
+                        var capture = machine.AddState($"Reach {p}-{d}-{anchor}");
+                        var feet = SleepBody.Anchor(sample, anchor);
+                        Drive(capture, Set(AnchorX, Mathf.Clamp(feet.x / 2, -1, 1)),
+                            Set(AnchorZ, Mathf.Clamp(feet.z / 2, -1, 1)));
+                        Go(capture, held, Check(FootLock, If));
+                        return capture;
+                    }
+
+                    // On entry the lock driver is still capturing Direction. A
+                    // later preset change must use the original locked heading.
+                    var initial = Capture(d);
+                    Go(idle, initial, Check(Local, If), Check(Enabled, If), Check(FootLock, If), preset, direction);
+                    if (Mathf.Abs(sample.head.x) < .001f && Mathf.Abs(sample.head.z) < .001f)
+                        Go(changed, initial, preset, direction);
+                    else
+                        for (int anchor = 0; anchor < 4; anchor++)
+                            Go(changed, anchor == d ? initial : Capture(anchor), preset, direction,
+                                Check(AnchorDirection, AnimatorConditionMode.Equals, anchor));
                 }
             }
         }

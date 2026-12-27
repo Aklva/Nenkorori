@@ -38,8 +38,16 @@ namespace Solris.Nenkorori.Tests
             preset = NenkororiSetup.Defaults(NenkororiSetup.Catalog(null)).First();
             settings.presets.Add(preset);
             neutralFace = SleepMotion.NeutralFace(avatar);
+            BakePoses(Vector3.zero);
+        }
+
+        void BakePoses(Vector3 adjustment)
+        {
             for (var i = 0; i < 4; i++)
             {
+                preset.poses[i].position = adjustment;
+                if (clips[0, i]) Object.DestroyImmediate(clips[0, i]);
+                if (originalHeads[0, i]) Object.DestroyImmediate(originalHeads[0, i]);
                 originalHeads[0, i] = new AnimationClip();
                 clips[0, i] = SleepMotion.Bake(avatar, preset.poses[i],
                     headTarget: SleepMotion.HeadTarget(i, neutralFace), originalHead: originalHeads[0, i]);
@@ -248,6 +256,39 @@ namespace Solris.Nenkorori.Tests
                     Assert.That(Vector3.Distance(p.position, p.joint.position), Is.LessThan(.0001f), p.joint.name);
                     Assert.That(Quaternion.Angle(p.rotation, p.joint.rotation), Is.LessThan(.05f), p.joint.name);
                 }
+            }
+        }
+
+        [Test]
+        public void PositionAdjustmentStaysInAvatarSpaceThroughoutFreeRolls()
+        {
+            var adjustment = new Vector3(.1f, .03f, -.06f);
+            BakePoses(adjustment);
+            Play();
+            player.SetBool(Enabled, true);
+            player.SetFloat(FreeHeight, .35f);
+            Step();
+            var expected = Vector3.up * .2f + adjustment;
+            foreach (int direction in new[] { 1, 2, 3, 0 })
+            {
+                player.SetInteger(Direction, direction);
+                for (int i = 0; i < 20; i++)
+                {
+                    graph.Evaluate(1f / 60);
+                    Assert.That(Vector3.Distance(Position(HumanBodyBones.Head), expected), Is.LessThan(.003f),
+                        $"direction {direction}, frame {i}");
+                }
+                var beforeLock = Feet;
+                var anchor = SleepBody.Anchor(samples[0, direction], direction);
+                player.SetInteger(AnchorDirection, direction);
+                player.SetFloat(AnchorX, anchor.x / 2);
+                player.SetFloat(AnchorZ, anchor.z / 2);
+                player.SetFloat(Height, (beforeLock.y - MinHeight) / (MaxHeight - MinHeight));
+                player.SetBool(FootLock, true);
+                Step();
+                Assert.That(Vector3.Distance(Feet, beforeLock), Is.LessThan(.003f), $"lock {direction}");
+                player.SetBool(FootLock, false);
+                Step();
             }
         }
 

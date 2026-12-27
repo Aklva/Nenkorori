@@ -82,7 +82,8 @@ namespace Solris.Nenkorori
                         settings.alignHead ? SleepMotion.HeadTarget(d, neutralFace) : null, originalHeads?[i, d]);
                     var sample = samples[i, d] = SleepMotion.Measure(probe, clip);
                     if (unit == 0) unit = SleepMotion.Unit(probe, clip, sample);
-                    useX |= Mathf.Abs(sample.feet.x) > .001f;
+                    for (int anchor = 0; anchor < 4; anchor++)
+                        useX |= Mathf.Abs(SleepBody.Anchor(sample, anchor).x) > .001f;
                 }
 
                 var controller = new AnimatorController { name = "Nenkorori" };

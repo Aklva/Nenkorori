@@ -1,0 +1,49 @@
+name: VPM package
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Read the last published listing
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+          if [ -n "$latest" ]; then
+            gh release download --pattern index.json --dir previous
+            test -s previous/index.json
+          fi
+
+      - name: Build and check the ZIP and listing
+        shell: pwsh
+        env:
+          AUTHOR_EMAIL: ${{ github.event_name == 'workflow_dispatch' && vars.VPM_AUTHOR_EMAIL || '' }}
+        run: |
+          $email = if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            if (!$env:AUTHOR_EMAIL) { throw 'Set the public VPM_AUTHOR_EMAIL repository variable.' }
+            $env:AUTHOR_EMAIL
+          } else { 'ci@example.invalid' }
+          $previous = if (Test-Path 'previous/index.json') { 'previous/index.json' }
+          & ./Tools~/Build-Package.ps1 -AuthorEmail $email -OutputDirectory dist -PreviousListing $previous
+          & ./Tools~/Test-Package.ps1 -Directory dist
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: Nenkorori-VPM
+          path: dist/
+          if-no-files-found: error

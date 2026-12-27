@@ -23,8 +23,10 @@ namespace Solris.SleepPose
         internal static void Build(AnimatorController controller, Animator avatar, SleepPoseSettings settings,
             PoseSample[,] samples, Quaternion neutralFace, AnimationClip[,] originalHeads)
         {
+            var chest = avatar.GetBoneTransform(HumanBodyBones.UpperChest);
+            if (!chest) chest = avatar.GetBoneTransform(HumanBodyBones.Chest);
             var sensors = new SleepSensors(avatar.transform, avatar.GetBoneTransform(HumanBodyBones.Head),
-                avatar.GetBoneTransform(HumanBodyBones.Hips), settings, neutralFace);
+                avatar.GetBoneTransform(HumanBodyBones.Hips), chest, settings, neutralFace);
             Build(controller, sensors, settings, samples, originalHeads);
         }
 
@@ -69,6 +71,7 @@ namespace Solris.SleepPose
             AnchorPosition(fx, samples);
             Heading(fx, sensors, settings);
             Turn(fx, settings);
+            Legs(fx, sensors.turnPreset);
             if (settings.autoCorrection) Correction(fx, settings);
             TrackingLayers(controller, settings.autoCorrection, originalHeads);
         }
@@ -97,9 +100,10 @@ namespace Solris.SleepPose
             When(from.AddTransition(to), conditions);
 
         // Give timed states a real motion. Empty states have no reliable clock.
-        static void After(AnimatorController controller, AnimatorState from, AnimatorState to, float seconds)
+        static void After(AnimatorController controller, AnimatorState from, AnimatorState to, float seconds,
+            params AnimatorCondition[] conditions)
         {
-            var transition = Go(from, to);
+            var transition = Go(from, to, conditions);
             transition.hasExitTime = true;
             transition.exitTime = 1;
             from.speed = 1f / Mathf.Max(.01f, seconds);
@@ -264,7 +268,12 @@ namespace Solris.SleepPose
         }
 
         static AnimatorCondition Opposite(AnimatorCondition bound) =>
-            Check(bound.parameter, bound.mode == Greater ? Less : Greater, bound.threshold);
+            Check(bound.parameter, bound.mode switch
+            {
+                Greater => Less, Less => Greater, If => IfNot, IfNot => If,
+                AnimatorConditionMode.Equals => NotEqual, NotEqual => AnimatorConditionMode.Equals,
+                _ => throw new System.ArgumentOutOfRangeException(nameof(bound))
+            }, bound.threshold);
 
         // Keep this cone narrower than the 50 degrees needed to enter a
         // lateral heading. A snap turns the crown by the same angle as the root.
@@ -350,6 +359,9 @@ namespace Solris.SleepPose
 
         internal static float ConfirmationAngle(float angle, int percent) => Mathf.Max(5, angle * percent / 100);
 
+        static float Projection(float degrees) =>
+            .5f + Mathf.Sin(degrees * Mathf.Deg2Rad) / SleepSensors.DirectionSpan;
+
         static void Turn(AnimatorController fx, SleepPoseSettings settings)
         {
             var machine = Layer(fx, "Roll");
@@ -393,8 +405,6 @@ namespace Solris.SleepPose
 
             // A shallow downward gaze can also have an upright crown. Leave a
             // gap between entry and release so held poses cannot alternate.
-            static float Projection(float degrees) =>
-                .5f + Mathf.Sin(degrees * Mathf.Deg2Rad) / SleepSensors.DirectionSpan;
             float Confirm(float angle) => ConfirmationAngle(angle, settings.turnConfirmationPercent);
             float sideRelease = settings.rollAngle - 5;
             foreach (int mode in new[] { HeadOnly, WithHeading })
@@ -475,6 +485,81 @@ namespace Solris.SleepPose
             After(fx, resume, ready, settings.recoveryDelay);
         }
 
+        // Keep the hip request in the same controller as the local contacts.
+        // No expression parameter or cross-layer pulse is needed.
+        static void Legs(AnimatorController fx, int preset)
+        {
+            var machine = Layer(fx, "Legs");
+            AnimatorState Pose(string name, Tracking hips, Tracking feet)
+            {
+                var state = machine.AddState(name);
+                var control = state.AddStateMachineBehaviour<VRCAnimatorTrackingControl>();
+                control.trackingHip = hips;
+                control.trackingLeftFoot = control.trackingRightFoot = feet;
+                return state;
+            }
+
+            var released = Pose("Released", Tracking.Tracking, Tracking.Tracking);
+            var active = Pose("Active", Tracking.Animation, Tracking.Animation);
+            When(machine.AddAnyStateTransition(released), Check(Enabled, IfNot));
+            Go(released, active, Check(Enabled, If));
+            if (preset < 0) return;
+
+            fx.AddParameter("Grounded", AnimatorControllerParameterType.Bool);
+            foreach (var input in new[] { "Upright", "VelocityMagnitude", "AngularY" })
+                fx.AddParameter(input, AnimatorControllerParameterType.Float);
+
+            var wait = Pose("Wait for turn", Tracking.Animation, Tracking.NoChange);
+            var turning = machine.AddState("Turning");
+            var settle = machine.AddState("Settle after turn");
+            var reset = Pose("Realign hips", Tracking.Tracking, Tracking.NoChange);
+            var desktop = Check("VRMode", AnimatorConditionMode.Equals, 0);
+            var vr = Check("VRMode", AnimatorConditionMode.Equals, 1);
+            var standing = Check("Upright", Greater, .8f);
+            var threePoint = Check("TrackingType", AnimatorConditionMode.Equals, 3);
+            var ready = new[]
+            {
+                Check(Local, If), Check("Grounded", If), Check("AFK", IfNot), Check(FootLock, IfNot),
+                Check(Direction, AnimatorConditionMode.Equals, 0), Check(Preset, AnimatorConditionMode.Equals, preset)
+            };
+            // An already twisted VR pose gets one check on entry. After that
+            // only a fresh turn can trigger another correction.
+            Go(active, settle, ready.Append(vr).Append(threePoint).ToArray());
+            Go(active, wait, ready.Append(desktop).Append(standing).ToArray());
+            foreach (var condition in ready)
+                When(machine.AddAnyStateTransition(active), Check(Enabled, If), Opposite(condition));
+            When(machine.AddAnyStateTransition(active), Check(Enabled, If), vr, Opposite(threePoint));
+            When(machine.AddAnyStateTransition(active), Check(Enabled, If), desktop, Opposite(standing));
+
+            const float angular = .001f, speed = .02f, delay = .4f;
+            var still = Check("VelocityMagnitude", Less, speed);
+            foreach (var state in new[] { turning, settle })
+                Go(state, wait, Check("VelocityMagnitude", Greater, speed));
+            foreach (var state in new[] { wait, settle })
+            {
+                Go(state, turning, still, Check("AngularY", Greater, angular));
+                Go(state, turning, still, Check("AngularY", Less, -angular));
+            }
+            Go(turning, settle, still, Check("AngularY", Greater, -angular), Check("AngularY", Less, angular));
+
+            // An absent contact reads zero and must not count as a negative lean.
+            foreach (int sign in new[] { 1, -1 })
+            {
+                var twist = new[]
+                {
+                    Check(SleepSensors.HipTurn, Greater, Valid), Check(SleepSensors.ChestTurn, Greater, Valid),
+                    Check(SleepSensors.HipTurn, sign > 0 ? Greater : Less, Projection(sign * 2)),
+                    Check(SleepSensors.ChestTurn, sign > 0 ? Less : Greater, Projection(-sign * .75f))
+                };
+                After(fx, settle, reset, delay, twist.Append(desktop).ToArray());
+                After(fx, settle, reset, delay, twist.Append(vr)
+                    .Append(Check(SleepSensors.HeadTurn, Greater, Projection(-24.25f)))
+                    .Append(Check(SleepSensors.HeadTurn, Less, Projection(24.25f))).ToArray());
+            }
+            After(fx, settle, wait, delay);
+            Go(reset, wait, Check(Enabled, If)); // One evaluation at any frame rate.
+        }
+
         static void TrackingLayers(AnimatorController controller, bool correction, AnimationClip[,] originalHeads)
         {
             void Switch(string name, System.Action<AnimatorState, bool> configure, params string[] keys)
@@ -489,11 +574,6 @@ namespace Solris.SleepPose
             }
 
             static Tracking Mode(bool active) => active ? Tracking.Animation : Tracking.Tracking;
-            Switch("Legs", (state, active) =>
-            {
-                var t = state.AddStateMachineBehaviour<VRCAnimatorTrackingControl>();
-                t.trackingHip = t.trackingLeftFoot = t.trackingRightFoot = Mode(active);
-            }, Enabled);
             Switch("Locomotion", (state, active) =>
                 state.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = active, Enabled, FootLock);
             Switch("Hands", (state, active) =>

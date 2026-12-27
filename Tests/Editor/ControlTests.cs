@@ -9,6 +9,7 @@ using VRC.SDK3.Dynamics.Contact.Components;
 using VRC.SDK3.Dynamics.Constraint.Components;
 using VRC.SDKBase;
 using static Solris.SleepPose.SleepParameters;
+using Tracking = VRC.SDKBase.VRC_AnimatorTrackingControl.TrackingType;
 
 namespace Solris.SleepPose.Tests
 {
@@ -39,6 +40,7 @@ namespace Solris.SleepPose.Tests
             settings.recoveryDelay = .2f;
             settings.blendTime = settings.rollGrace = .1f;
             var preset = ScriptableObject.CreateInstance<SleepPreset>();
+            preset.poses[0].clip = new AnimationClip { name = "SitSleepUp_Straight" };
             settings.presets.Add(preset);
             settings.presets.Add(ScriptableObject.CreateInstance<SleepPreset>());
             preset.poses[0].position.y = .02f;
@@ -50,7 +52,8 @@ namespace Solris.SleepPose.Tests
                     head = new Vector3(0, .3f, 0), hips = new Vector3(0, .2f, .4f),
                     feet = new Vector3(0, .1f, .8f + .1f * d - .2f * p), headRotation = Quaternion.identity
                 };
-            sensors = new SleepSensors(avatar.transform, Bone("Head"), Bone("Hip"), settings, Quaternion.identity);
+            sensors = new SleepSensors(avatar.transform, Bone("Head"), Bone("Hip"), Bone("Chest"), settings,
+                Quaternion.identity);
             controller = new AnimatorController();
             SleepControls.Build(controller, sensors, settings, samples);
             fx = (AnimatorController)sensors.root.GetComponent<ModularAvatarMergeAnimator>().animator;
@@ -75,6 +78,7 @@ namespace Solris.SleepPose.Tests
                 contacts.Dispose();
                 ContactManager.Inst = previousContacts;
             }
+            Object.DestroyImmediate(settings.presets[0].poses[0].clip);
             foreach (var preset in settings.presets) Object.DestroyImmediate(preset);
             Object.DestroyImmediate(settings.gameObject);
             Object.DestroyImmediate(controller);
@@ -151,6 +155,104 @@ namespace Solris.SleepPose.Tests
                 var sender = senders.Single(s => s.collisionTags[0] == receiver.collisionTags[0]);
                 animator.SetFloat(receiver.parameter, receiver.CalculateProximity(sender));
             }
+        }
+
+        void Supine(bool vr, float hips = 8, float chest = -5, float head = 0)
+        {
+            animator.SetBool(AutoRoll, false);
+            animator.SetBool("Grounded", true);
+            animator.SetInteger("VRMode", vr ? 1 : 0);
+            animator.SetInteger("TrackingType", vr ? 3 : 0);
+            animator.SetFloat("Upright", vr ? .35f : 1);
+            sensors.root.Find("Probes/Hip rotation").localRotation = Quaternion.Euler(0, hips, 0);
+            sensors.root.Find("Probes/Chest rotation").localRotation = Quaternion.Euler(0, chest, 0);
+            SampleHead(Vector3.zero, new Vector3(-90, head, 0));
+        }
+
+        // Count the actual Tracking requests, including consecutive evaluations
+        // of the same state. A timed clip would pulse longer at higher rates.
+        int HipFrames(int frames, int fps = 60)
+        {
+            int layer = animator.GetLayerIndex("SleepPose Legs");
+            var states = fx.layers[layer].stateMachine.states.Select(s => s.state).ToDictionary(s => s.nameHash);
+            int count = 0;
+            for (int i = 0; i < frames; i++)
+            {
+                animator.Update(1f / fps);
+                var state = states[animator.GetCurrentAnimatorStateInfo(layer).shortNameHash];
+                var control = state.behaviours.OfType<VRC_AnimatorTrackingControl>().SingleOrDefault();
+                if (!control || control.trackingHip != Tracking.Tracking) continue;
+                Assert.AreEqual(Tracking.NoChange, control.trackingLeftFoot);
+                Assert.AreEqual(Tracking.NoChange, control.trackingRightFoot);
+                Assert.AreEqual(Tracking.NoChange, control.trackingHead);
+                Assert.AreEqual(Tracking.NoChange, control.trackingLeftHand);
+                Assert.AreEqual(Tracking.NoChange, control.trackingRightHand);
+                count++;
+            }
+            return count;
+        }
+
+        [TestCase(false, 20)]
+        [TestCase(false, 60)]
+        [TestCase(true, 60)]
+        [TestCase(true, 90)]
+        public void OnlyHipsTrackForOneFramePerStop(bool vr, int fps)
+        {
+            Supine(vr);
+            Assert.AreEqual(vr ? 1 : 0, HipFrames(fps, fps), "already twisted on entry");
+            animator.Update(46); // No arming window.
+            foreach (int sign in new[] { 1, -1 })
+            {
+                Supine(vr, sign * 8, -sign * 5);
+                animator.SetBool(HandLock, sign < 0);
+                animator.SetFloat("AngularY", sign * .01f);
+                Assert.Zero(HipFrames(fps, fps), "turning");
+                animator.SetFloat("AngularY", 0);
+                Assert.Zero(HipFrames(fps / 3, fps), "still settling");
+                Assert.AreEqual(1, HipFrames(fps / 3, fps));
+                Assert.Zero(HipFrames(fps * 2, fps), "no repeat at rest");
+            }
+        }
+
+        [TestCase(1, -5, 0)]
+        [TestCase(8, -.5f, 0)]
+        [TestCase(8, 5, 0)]
+        [TestCase(8, -5, -25)]
+        [TestCase(-8, 5, 25)]
+        [TestCase(8, -5, 0, SleepSensors.ChestTurn)]
+        [TestCase(-8, 5, 0, SleepSensors.HipTurn)]
+        [TestCase(8, -5, 0, SleepSensors.HeadTurn)]
+        public void VrRequiresOpposingAnglesAndValidSignals(float hips, float chest, float head, string missing = null)
+        {
+            Supine(true, hips, chest, head);
+            if (missing != null) animator.SetFloat(missing, 0);
+            Assert.Zero(HipFrames(60));
+        }
+
+        [TestCase("TrackingType", 6)]
+        [TestCase("Upright", 0)]
+        [TestCase("Grounded", 0)]
+        [TestCase("IsLocal", 0)]
+        [TestCase("AFK", 1)]
+        [TestCase(FootLock, 1)]
+        [TestCase(Direction, 1)]
+        [TestCase(Preset, 1)]
+        [TestCase("VelocityMagnitude", 1)]
+        public void LosingEligibilityDuringTheDelayCancelsRealignment(string input, int value)
+        {
+            Supine(input != "Upright");
+            Tick(.1f);
+            animator.SetFloat("AngularY", -.1f);
+            Tick(.1f);
+            animator.SetFloat("AngularY", 0);
+            Tick(.25f);
+            switch (fx.parameters.Single(p => p.name == input).type)
+            {
+                case AnimatorControllerParameterType.Bool: animator.SetBool(input, value != 0); break;
+                case AnimatorControllerParameterType.Int: animator.SetInteger(input, value); break;
+                default: animator.SetFloat(input, value); break;
+            }
+            Assert.Zero(HipFrames(60));
         }
 
         [TestCase(.94f, -90, 1)]

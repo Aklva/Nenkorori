@@ -14,6 +14,8 @@ namespace Solris.SleepPose
         internal const string Crown = "SleepPose/CrownUp";
         internal const string RootX = "SleepPose/RootX", RootZ = "SleepPose/RootZ";
         internal const string CrownAlongBed = "SleepPose/CrownAlongBed";
+        internal const string HeadTurn = "SleepPose/HeadTurn", ChestTurn = "SleepPose/ChestTurn",
+            HipTurn = "SleepPose/HipTurn";
         internal const string Pitch = "SleepPose/Pitch";
         internal static readonly string[] Position = { "SleepPose/X", "SleepPose/Y", "SleepPose/Z" };
         internal static readonly string[] Limits =
@@ -22,10 +24,12 @@ namespace Solris.SleepPose
         const float Radius = .001f, Arm = .12f;
         internal const float PositionSpan = 3, DirectionSpan = 2.2f;
         internal readonly Transform root;
+        internal readonly int turnPreset;
         readonly Transform probes, headingSource, headingReference, expectedHead, expectedOffset;
         readonly Quaternion boneToFace;
 
-        internal SleepSensors(Transform avatar, Transform head, Transform hips, SleepPoseSettings settings, Quaternion neutralFace)
+        internal SleepSensors(Transform avatar, Transform head, Transform hips, Transform chest,
+            SleepPoseSettings settings, Quaternion neutralFace)
         {
             root = Child(avatar, "SleepPose Sensors");
             root.SetParent(settings.transform, true);
@@ -46,6 +50,18 @@ namespace Solris.SleepPose
             Receiver(probes, origin, SleepControls.LiveHeight, Vector3.up, span, SleepParameters.MinHeight + span / 2);
             Receiver(center, forward, Face, Vector3.up, Arm * DirectionSpan);
             Receiver(center, right, Ear, Vector3.up, Arm * DirectionSpan);
+            // Presets can be renamed or reordered. Only the straight supine
+            // pose has a neutral chest and hip axis for this test.
+            turnPreset = chest ? settings.presets.FindIndex(p => p.poses[0].clip &&
+                p.poses[0].clip.name == "SitSleepUp_Straight") : -1;
+            if (turnPreset >= 0)
+            {
+                // Project each bone's right axis onto the bed. Unlike Euler yaw
+                // this stays defined when the face points straight up.
+                Receiver(center, right, HeadTurn, Vector3.back, Arm * DirectionSpan);
+                MeasureTurn(chest, ChestTurn);
+                MeasureTurn(hips, HipTurn);
+            }
             var crown = Sender(face, Vector3.up * Arm);
             Receiver(center, crown, Crown, Vector3.up, Arm * DirectionSpan);
 
@@ -83,6 +99,15 @@ namespace Solris.SleepPose
                     new Vector3(sign * Mathf.Cos(yaw), 0, -Mathf.Sin(yaw)), Arm * DirectionSpan);
                 Receiver(face, up, Limits[i + 2],
                     new Vector3(sign * Mathf.Cos(roll), -Mathf.Sin(roll), 0), Arm * DirectionSpan);
+            }
+
+            void MeasureTurn(Transform bone, string parameter)
+            {
+                var axis = Child(probes, bone.name + " rotation");
+                axis.rotation = bone.rotation;
+                FollowRotation(axis, bone);
+                var tag = Sender(axis, bone.InverseTransformDirection(avatar.right) * Arm);
+                Receiver(probes, tag, parameter, Vector3.back, Arm * DirectionSpan);
             }
         }
 

@@ -146,6 +146,10 @@ namespace Solris.Nenkorori.Tests
                     contact.Start();
                     contact.UpdateShape(false);
                 }
+                // The first SDK update can still be missing newly registered pairs.
+                // Prime it before using a single sample for an entire dwell.
+                contacts.collision.SyncShapesNow();
+                contacts.collision.UpdateAndSchedule(.016f, true, default);
             }
             contacts.collision.SyncShapesNow();
             contacts.collision.UpdateAndSchedule(.016f, true, default);

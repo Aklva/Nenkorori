@@ -20,6 +20,7 @@ namespace Solris.Nenkorori
         float angle, yaw = 90, pitch = 24, zoom = 1, scale;
         int anchorDirection;
         bool playing, lockFeet, floor = true, markHead;
+        string inputError;
         double time;
 
         internal static void Open(GameObject avatar, NenkororiSettings settings, SleepPreset preset, int direction)
@@ -47,6 +48,19 @@ namespace Solris.Nenkorori
         void Rebuild()
         {
             OnDisable();
+            inputError = null;
+            if (preset.poses?.Length != 4)
+            {
+                inputError = "寝姿勢は4方向必要です。";
+                return;
+            }
+            for (int d = 0; d < 4; d++)
+            {
+                var check = SleepMotion.CheckClip(preset.poses[d]?.clip);
+                if (check.type != MessageType.Error) continue;
+                inputError = $"{SleepMotion.SlotName(preset, d)}　{check.message}";
+                return;
+            }
             try
             {
                 preview = new PreviewRenderUtility();
@@ -121,6 +135,12 @@ namespace Solris.Nenkorori
 
         void OnGUI()
         {
+            if (inputError != null && source && preset)
+            {
+                EditorGUILayout.HelpBox(inputError, MessageType.Error);
+                if (GUILayout.Button("編集を反映")) Rebuild();
+                return;
+            }
             if (!source || !preset || preview == null)
             {
                 EditorGUILayout.HelpBox("睡眠プリセットを選び、インスペクターからプレビューを開いてください。", MessageType.Info);
@@ -131,6 +151,7 @@ namespace Solris.Nenkorori
                 EditorGUILayout.LabelField(preset.displayName, EditorStyles.boldLabel);
                 if (GUILayout.Button("編集を反映", EditorStyles.toolbarButton)) Rebuild();
             }
+            if (preview == null) return;
             var rect = GUILayoutUtility.GetRect(1, 1, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
             var e = Event.current;
             if (rect.Contains(e.mousePosition) && e.type == EventType.MouseDrag)
@@ -149,7 +170,7 @@ namespace Solris.Nenkorori
             if (e.type == EventType.Repaint) DrawAvatar(rect);
             using (new EditorGUILayout.HorizontalScope())
                 for (int i = -2; i <= 2; i++)
-                    if (GUILayout.Button(SleepPresetInspector.Directions[(4 - i) % 4]))
+                    if (GUILayout.Button(SleepMotion.Directions[(4 - i) % 4]))
                     {
                         playing = false;
                         angle = i * 90;

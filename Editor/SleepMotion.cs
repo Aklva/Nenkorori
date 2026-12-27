@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using jp.unisakistudio.posingsystemeditor;
 using UnityEditor;
 using UnityEngine;
@@ -11,6 +13,29 @@ namespace Solris.Nenkorori
     // Sample only the temporary humanoid used for preview or build.
     internal static class SleepMotion
     {
+        internal static readonly string[] Directions = { "仰向け", "左向き", "うつ伏せ", "右向き" };
+        static readonly string[] RequiredCurves = { "RootQ.x", "RootQ.y", "RootQ.z", "RootQ.w", "RootT.y" };
+        static readonly HashSet<string> Muscles = HumanTrait.MuscleName
+            .Where(name => !name.StartsWith("Jaw ") && !name.Contains(" Eye ")).ToHashSet();
+
+        internal static string SlotName(SleepPreset preset, int direction) =>
+            $"{(string.IsNullOrWhiteSpace(preset.displayName) ? preset.name : preset.displayName)}・{Directions[direction]}";
+
+        // humanMotion stays true even when a required root curve is missing.
+        internal static (MessageType type, string message) CheckClip(AnimationClip clip)
+        {
+            if (!clip) return (MessageType.Error, "クリップが未設定です。");
+            var curves = AnimationUtility.GetCurveBindings(clip)
+                .Where(b => b.type == typeof(Animator) && b.path == "")
+                .Select(b => b.propertyName).ToHashSet();
+            var missing = RequiredCurves.Where(key => !curves.Contains(key)).ToArray();
+            if (missing.Length > 0)
+                return (MessageType.Error, $"「{clip.name}」に {string.Join("、", missing)} がありません。");
+            if (!curves.Overlaps(Muscles))
+                return (MessageType.Warning, $"「{clip.name}」に身体の筋肉カーブがありません。姿勢を確認してください。");
+            return default;
+        }
+
         static EditorCurveBinding Binding(string key) => EditorCurveBinding.FloatCurve("", typeof(Animator), key);
 
         static float Read(AnimationClip clip, string key, float time = 0)
@@ -41,13 +66,11 @@ namespace Solris.Nenkorori
             {
                 // Kawaii's generated roll has its original pose at the midpoint.
                 // Leave expression, gaze and gesture curves to their respective layers.
-                var muscles = HumanTrait.MuscleName;
                 foreach (var binding in AnimationUtility.GetCurveBindings(source))
                 {
                     if (binding.type != typeof(Animator) || binding.path != "") continue;
                     var property = binding.propertyName;
-                    if (property.StartsWith("Jaw ") || property.Contains(" Eye ") ||
-                        Array.IndexOf(muscles, property) < 0) continue;
+                    if (!Muscles.Contains(property)) continue;
                     float value = AnimationUtility.GetEditorCurve(source, binding).Evaluate(time);
                     if (mirror)
                     {

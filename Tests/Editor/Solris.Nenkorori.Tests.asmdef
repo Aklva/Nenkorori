@@ -11,6 +11,7 @@
     "nadena.dev.ndmf.vrchat",
     "nadena.dev.modular-avatar.core",
     "jp.unisakistudio.posingsystem",
+    "jp.unisakistudio.posingsystemeditor",
     "UnityEngine.TestRunner",
     "UnityEditor.TestRunner"
   ],

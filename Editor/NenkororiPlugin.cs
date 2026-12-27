@@ -1,12 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using jp.unisakistudio.posingsystem;
 using nadena.dev.modular_avatar.core;
 using nadena.dev.ndmf;
+using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
 using VRC.SDK3.Avatars.Components;
 using Object = UnityEngine.Object;
+using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
 [assembly: ExportsPlugin(typeof(Solris.Nenkorori.NenkororiPlugin))]
 
@@ -30,10 +33,13 @@ namespace Solris.Nenkorori
                 .Run("Coordinate sleep and pose controls", FinalizeControllers);
         }
 
-        sealed class BuildState
+        internal sealed class BuildState
         {
             public bool installed;
+            public bool hasPosingSystem;
             public bool usePosingBreathing;
+            public int adjustedCount;
+            public readonly List<string> warnings = new();
         }
 
         static void Build(BuildContext context)
@@ -46,9 +52,13 @@ namespace Solris.Nenkorori
             var animator = root.GetComponent<Animator>();
             Validate(settings, animator);
             ExcludeRbs(root);
-            var systems = root.GetComponentsInChildren<PosingSystem>();
+            var systems = root.GetComponentsInChildren<PosingSystem>()
+                .Where(s => s.isActiveAndEnabled && !s.CompareTag("EditorOnly")).ToArray();
             foreach (var system in systems) system.mergeTrackingControl = true;
             var adjusted = KawaiiIntegration.AdjustedClips(systems);
+            var state = context.GetState<BuildState>();
+            state.hasPosingSystem = systems.Length != 0;
+            CheckClips(settings, adjusted, state.warnings);
             var samples = new PoseSample[settings.presets.Count, 4];
             var clips = new AnimationClip[settings.presets.Count, 4];
             var originalHeads = settings.alignHead && settings.autoCorrection
@@ -58,7 +68,6 @@ namespace Solris.Nenkorori
             stage.SetActive(false);
             float unit = 0;
             bool useX = false;
-            int adjustedCount = 0;
             try
             {
                 var copy = Object.Instantiate(root, stage.transform, false);
@@ -75,7 +84,7 @@ namespace Solris.Nenkorori
                 {
                     var slot = settings.presets[i].poses[d];
                     adjusted.TryGetValue(slot.clip, out var source);
-                    if (source.clip) adjustedCount++;
+                    if (source.clip) state.adjustedCount++;
                     if (originalHeads != null)
                         originalHeads[i, d] = new AnimationClip { name = $"Nenkorori Original head {i}/{d}" };
                     var clip = clips[i, d] = SleepMotion.Bake(probe, slot, source.clip, source.side,
@@ -89,9 +98,8 @@ namespace Solris.Nenkorori
                 var controller = new AnimatorController { name = "Nenkorori" };
                 SleepBody.Build(controller, settings, clips, samples, unit, useX);
                 SleepRoll.Build(controller, probe, clips, unit, settings.blendTime);
-                var state = context.GetState<BuildState>();
                 if (settings.breathing)
-                    state.usePosingBreathing = KawaiiIntegration.ConfigureBreathing(settings.transform, systems);
+                    state.usePosingBreathing = KawaiiIntegration.ConfigureBreathing(settings.transform, systems, state.warnings);
                 // Position tolerances are specified in metres at the uploaded avatar scale.
                 settings.positionTolerance /= animator.transform.lossyScale.y;
                 SleepControls.Build(controller, animator, settings, samples, neutralFace, originalHeads);
@@ -101,7 +109,7 @@ namespace Solris.Nenkorori
                 merge.layerType = VRCAvatarDescriptor.AnimLayerType.Base;
                 merge.layerPriority = 10000;
                 merge.pathMode = MergeAnimatorPathMode.Absolute;
-                Debug.Log($"[ねんころり] {settings.presets.Count} プリセットを生成しました。可愛いポーズの補正済みクリップは {adjustedCount}/{clips.Length} 枠です。");
+                Debug.Log($"[ねんころり] {settings.presets.Count} プリセットを生成しました。可愛いポーズの補正済みクリップは {state.adjustedCount}/{clips.Length} 枠です。");
                 state.installed = true;
                 Object.DestroyImmediate(settings);
             }
@@ -123,8 +131,30 @@ namespace Solris.Nenkorori
             for (int i = 0; i < settings.presets.Count; i++)
             {
                 var preset = settings.presets[i];
-                if (!preset || preset.poses?.Length != 4 || preset.poses.Any(p => p == null || !p.clip))
+                if (!preset || preset.poses?.Length != 4)
                     throw new InvalidOperationException($"[ねんころり] {i + 1} 番目のプリセットに4方向の寝姿勢を設定してください。");
+                for (int d = 0; d < 4; d++)
+                    if (preset.poses[d] == null || !preset.poses[d].clip)
+                        throw new InvalidOperationException($"[ねんころり] {SleepMotion.SlotName(preset, d)} のクリップが未設定です。");
+            }
+        }
+
+        internal static void CheckClips(NenkororiSettings settings,
+            Dictionary<AnimationClip, (AnimationClip clip, bool side)> adjusted, List<string> warnings)
+        {
+            var checks = new Dictionary<AnimationClip, (MessageType type, string message)>();
+            foreach (var preset in settings.presets)
+            for (int d = 0; d < 4; d++)
+            {
+                var original = preset.poses[d].clip;
+                if (adjusted.TryGetValue(original, out var source) && !source.clip)
+                    warnings.Add($"{SleepMotion.SlotName(preset, d)} の補正済みポーズが見つからないため「{original.name}」を使います。");
+                var clip = source.clip ? source.clip : original;
+                if (!checks.TryGetValue(clip, out var check)) checks[clip] = check = SleepMotion.CheckClip(clip);
+                if (check.message == null) continue;
+                var message = $"{SleepMotion.SlotName(preset, d)}　{check.message}";
+                if (check.type == MessageType.Error) throw new InvalidOperationException("[ねんころり] " + message);
+                warnings.Add(message);
             }
         }
 
@@ -139,7 +169,11 @@ namespace Solris.Nenkorori
                     !host.parameters.Any(p => p.nameOrPrefix == "rbs_foot_anchor")) continue;
                 if (host.GetComponentsInChildren<ModularAvatarMergeAnimator>(true).Any(m =>
                         m.animator is AnimatorController c && c.parameters.Any(p => p.name == "rbs_foot_anchor")))
+                {
+                    var path = AnimationUtility.CalculateTransformPath(host.transform, root.transform);
+                    Debug.Log($"[ねんころり] RBS の「{path}」とその子をビルド用コピーから除外します。");
                     Object.DestroyImmediate(host.gameObject);
+                }
             }
         }
 
@@ -147,13 +181,20 @@ namespace Solris.Nenkorori
         {
             var state = context.GetState<BuildState>();
             if (!state.installed) return;
-            var descriptor = context.AvatarRootObject.GetComponent<VRCAvatarDescriptor>();
-            foreach (var layer in descriptor.baseAnimationLayers)
+            var root = context.AvatarRootObject;
+            if (state.hasPosingSystem)
             {
-                if (!(layer.animatorController is AnimatorController controller) || !context.IsTemporaryAsset(controller)) continue;
-                KawaiiIntegration.ReleaseLocksDuringSleep(controller);
-                if (state.usePosingBreathing) KawaiiIntegration.UseSleepingBreath(controller);
+                var controllers = root.GetComponent<VRCAvatarDescriptor>().baseAnimationLayers
+                    .Select(l => l.animatorController).OfType<AnimatorController>()
+                    .Where(c => context.IsTemporaryAsset(c)).Distinct().ToArray();
+                KawaiiIntegration.ReleaseLocksDuringSleep(controllers, state.warnings);
+                if (state.usePosingBreathing && !controllers.Any(KawaiiIntegration.UseSleepingBreath))
+                    state.warnings.Add("呼吸の寝姿勢への切り替え先が見つかりません。既存の呼吸を維持します。");
             }
+            if (state.warnings.Count == 0) return;
+            var version = PackageInfo.FindForAssembly(typeof(PosingSystem).Assembly)?.version;
+            Debug.LogWarning($"[ねんころり] {root.name}（ポーズシステム {version}）\n" +
+                string.Join("\n", state.warnings.Distinct()), root);
         }
     }
 }

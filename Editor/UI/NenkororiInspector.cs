@@ -111,7 +111,7 @@ namespace Solris.Nenkorori
                 var names = Settings.presets.Select(p => !p ? "未設定" :
                     string.IsNullOrWhiteSpace(p.displayName) ? p.name : p.displayName).ToArray();
                 initial.intValue = EditorGUILayout.Popup("初期プリセット", initial.intValue, names);
-                if (Settings.presets.Any(p => !p || p.poses.Any(s => !s.clip)))
+                if (Settings.presets.Any(p => !p || p.poses?.Length != 4 || p.poses.Any(s => s == null || !s.clip)))
                     EditorGUILayout.HelpBox("未設定のプリセットまたはポーズがあります。ビルド前に4方向を設定してください。", MessageType.Warning);
             }
             if (selected)

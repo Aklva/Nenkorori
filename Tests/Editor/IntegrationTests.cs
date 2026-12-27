@@ -1,5 +1,7 @@
+using System.Collections.Generic;
 using System.Linq;
 using jp.unisakistudio.posingsystem;
+using jp.unisakistudio.posingsystemeditor;
 using nadena.dev.modular_avatar.core;
 using NUnit.Framework;
 using UnityEditor.Animations;
@@ -14,12 +16,14 @@ namespace Solris.Nenkorori.Tests
     {
         GameObject avatar;
         AnimatorController controller;
+        List<string> warnings;
 
         [SetUp]
         public void SetUp()
         {
             avatar = new GameObject("Avatar");
             controller = new AnimatorController();
+            warnings = new List<string>();
         }
 
         [TearDown]
@@ -52,9 +56,69 @@ namespace Solris.Nenkorori.Tests
         }
 
         [Test]
+        public void ReorderedPoseConditionsPreserveTheHighBitsAndVrMode()
+        {
+            const int id = 513;
+            var parameters = PosingSystemConverter.SplitSyncParameters(id, id);
+            var expected = KawaiiIntegration.PoseConditions(id, id);
+            var entry = PosingSystemConverter.GetEntryTransitionConditions(parameters, true);
+            var reordered = KawaiiIntegration.Ordered(entry.Reverse().ToArray());
+            Assert.IsTrue(PosingSystemConverter.CompareTransitionConditions(reordered, expected));
+            Assert.IsFalse(PosingSystemConverter.CompareTransitionConditions(reordered, KawaiiIntegration.PoseConditions(1, id)));
+            var desktop = PosingSystemConverter.GetEntryTransitionConditions(parameters, false);
+            Assert.IsFalse(PosingSystemConverter.CompareTransitionConditions(KawaiiIntegration.Ordered(desktop), expected));
+        }
+
+        [TestCase("USSPS_HeadTrackingSwitch", "HeadTrackingEnable", "Other")]
+        [TestCase("Renamed", "HeadTrackingEnable", "HeadTrackingLock")]
+        [TestCase("USSPS_HeadTrackingSwitch", "Renamed", "HeadTrackingLock")]
+        public void UnknownLockLayoutIsReportedAndLeftAlone(string layer, string release, string condition)
+        {
+            controller.AddParameter("HeadTrackingLock", AnimatorControllerParameterType.Bool);
+            controller.AddLayer(layer);
+            var machine = controller.layers[0].stateMachine;
+            var exit = machine.AddState(release).AddTransition(machine.AddState("Locked"));
+            exit.AddCondition(AnimatorConditionMode.If, 0, condition);
+            KawaiiIntegration.ReleaseLocksDuringSleep(new[] { controller }, warnings);
+            Assert.IsEmpty(machine.anyStateTransitions);
+            Assert.AreEqual(1, exit.conditions.Length);
+            StringAssert.Contains("USSPS_HeadTrackingSwitch", warnings.Single());
+        }
+
+        [Test]
+        public void NamesAloneDoNotActivateLocksOrBreathing()
+        {
+            controller.AddLayer("USSPS_HeadTrackingSwitch");
+            controller.layers[0].stateMachine.AddState("HeadTrackingEnable");
+            controller.AddLayer("USSPS_AdditiveBreathing");
+            var machine = controller.layers[1].stateMachine;
+            var other = machine.AddAnyStateTransition(machine.AddState("SitSleep"));
+            KawaiiIntegration.ReleaseLocksDuringSleep(new[] { controller }, warnings);
+            Assert.IsFalse(KawaiiIntegration.UseSleepingBreath(controller));
+            Assert.IsEmpty(warnings);
+            Assert.IsEmpty(controller.parameters);
+            Assert.IsEmpty(other.conditions);
+            Assert.IsEmpty(controller.layers[0].stateMachine.anyStateTransitions);
+        }
+
+        [TestCase("rbs_enable_suimin")]
+        [TestCase("rbs_foot_anchor")]
+        public void SingleRbsParameterNeverRemovesAChild(string name)
+        {
+            var child = new GameObject("Other");
+            child.transform.SetParent(avatar.transform);
+            child.AddComponent<ModularAvatarParameters>().parameters.Add(new ParameterConfig { nameOrPrefix = name });
+            controller.AddParameter("rbs_foot_anchor", AnimatorControllerParameterType.Bool);
+            child.AddComponent<ModularAvatarMergeAnimator>().animator = controller;
+            NenkororiPlugin.ExcludeRbs(avatar);
+            Assert.IsTrue(child);
+        }
+
+        [Test]
         public void WeakBreathingOnlyRunsInSleepWhenPosingBreathingIsMissing()
         {
-            Assert.IsFalse(KawaiiIntegration.ConfigureBreathing(avatar.transform, new PosingSystem[0]));
+            Assert.IsFalse(KawaiiIntegration.ConfigureBreathing(avatar.transform, new PosingSystem[0], warnings));
+            Assert.IsEmpty(warnings);
             var merge = avatar.GetComponentInChildren<ModularAvatarMergeAnimator>();
             Assert.AreEqual(VRC.SDK3.Avatars.Components.VRCAvatarDescriptor.AnimLayerType.Additive, merge.layerType);
             var breathing = (AnimatorController)merge.animator;
@@ -75,7 +139,7 @@ namespace Solris.Nenkorori.Tests
         {
             var system = avatar.AddComponent<PosingSystem>();
             system.features.breathing = system.additiveBreathing.enabled = true;
-            Assert.IsTrue(KawaiiIntegration.ConfigureBreathing(avatar.transform, new[] { system }));
+            Assert.IsTrue(KawaiiIntegration.ConfigureBreathing(avatar.transform, new[] { system }, warnings));
             Assert.IsNull(avatar.GetComponentInChildren<ModularAvatarMergeAnimator>());
             controller.AddLayer("USSPS_AdditiveBreathing");
             var machine = controller.layers[0].stateMachine;
@@ -89,8 +153,10 @@ namespace Solris.Nenkorori.Tests
             }
             var normal = machine.AddAnyStateTransition(standing);
             if (toggle) normal.AddCondition(AnimatorConditionMode.If, 0, "USSPS_Breathing");
-            KawaiiIntegration.UseSleepingBreath(controller);
-            var enter = machine.anyStateTransitions.Single(t => t.destinationState == sleep);
+            var regularSleep = machine.AddAnyStateTransition(sleep);
+            regularSleep.AddCondition(AnimatorConditionMode.Equals, 3, "USSPS_Pose");
+            Assert.IsTrue(KawaiiIntegration.UseSleepingBreath(controller));
+            var enter = machine.anyStateTransitions.Single(t => t.destinationState == sleep && t != regularSleep);
             Assert.That(enter.conditions.Any(c => c.parameter == Enabled && c.mode == AnimatorConditionMode.If));
             Assert.That(enter.conditions.Any(c => c.parameter == "USSPS_Breathing"), Is.EqualTo(toggle));
             Assert.That(normal.conditions.Any(c => c.parameter == Enabled && c.mode == AnimatorConditionMode.IfNot));

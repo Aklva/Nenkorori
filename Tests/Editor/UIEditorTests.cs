@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Collections.Generic;
 using jp.unisakistudio.posingsystem;
 using NUnit.Framework;
 using UnityEditor;
@@ -47,7 +48,7 @@ namespace Solris.Nenkorori.Tests
                 {
                     Assert.That(preset.poses.Length, Is.EqualTo(4));
                     foreach (var slot in preset.poses)
-                        Assert.That(slot.clip && slot.clip.humanMotion, Is.True, preset.displayName);
+                        Assert.That(SleepMotion.CheckClip(slot.clip).type, Is.EqualTo(MessageType.None), preset.displayName);
                     var left = preset.poses[1];
                     var right = preset.poses[3];
                     if (left.clip == right.clip) Assert.That(left.mirror, Is.Not.EqualTo(right.mirror));
@@ -56,6 +57,60 @@ namespace Solris.Nenkorori.Tests
             finally
             {
                 foreach (var preset in presets) Object.DestroyImmediate(preset);
+            }
+        }
+
+        [Test]
+        public void BundledCatalogHasCompleteRootAndMuscleCurves()
+        {
+            foreach (var choice in NenkororiSetup.Catalog(null))
+                Assert.AreEqual(MessageType.None, SleepMotion.CheckClip(choice.Clip).type, choice.Clip.name);
+        }
+
+        [TestCase("RootT.y")]
+        [TestCase("RootQ.w")]
+        [TestCase("muscles")]
+        public void ValidationUsesTheActualBuildClipAndIdentifiesTheSlot(string remove)
+        {
+            var go = new GameObject();
+            var settings = go.AddComponent<NenkororiSettings>();
+            var preset = NenkororiSetup.Defaults(NenkororiSetup.Catalog(null)).First();
+            settings.presets.Add(preset);
+            var original = preset.poses[2].clip;
+            var bad = Object.Instantiate(original);
+            try
+            {
+                foreach (var binding in AnimationUtility.GetCurveBindings(bad))
+                    if (binding.propertyName == remove || remove == "muscles" && HumanTrait.MuscleName.Contains(binding.propertyName))
+                        AnimationUtility.SetEditorCurve(bad, binding, null);
+                var adjusted = new Dictionary<AnimationClip, (AnimationClip, bool)> { [original] = (bad, false) };
+                var warnings = new List<string>();
+                if (remove == "muscles")
+                {
+                    NenkororiPlugin.CheckClips(settings, adjusted, warnings);
+                    StringAssert.Contains("筋肉", warnings.Single());
+                }
+                else
+                {
+                    var error = Assert.Throws<System.InvalidOperationException>(() =>
+                        NenkororiPlugin.CheckClips(settings, adjusted, warnings));
+                    StringAssert.Contains("標準・うつ伏せ", error.Message);
+                    StringAssert.Contains(remove, error.Message);
+                }
+                warnings.Clear();
+                adjusted[original] = default;
+                NenkororiPlugin.CheckClips(settings, adjusted, warnings);
+                StringAssert.Contains("標準・うつ伏せ", warnings.Single());
+                adjusted.Clear();
+                warnings.Clear();
+                NenkororiPlugin.CheckClips(settings, adjusted, warnings);
+                Assert.IsEmpty(warnings);
+            }
+            finally
+            {
+                Object.DestroyImmediate(bad);
+                Object.DestroyImmediate(preset);
+                Object.DestroyImmediate(go);
             }
         }
 

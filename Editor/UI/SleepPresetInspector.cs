@@ -5,17 +5,33 @@ using UnityEditor;
 using UnityEngine;
 using VRC.SDK3.Avatars.Components;
 using Choice = Solris.Nenkorori.NenkororiSetup.Choice;
+using static Solris.Nenkorori.SleepMotion;
 
 namespace Solris.Nenkorori
 {
     [CustomEditor(typeof(SleepPreset))]
     internal sealed class SleepPresetInspector : Editor
     {
-        internal static readonly string[] Directions = { "仰向け", "左向き", "うつ伏せ", "右向き" };
+        readonly Dictionary<AnimationClip, (MessageType type, string message)> checks = new();
         internal NenkororiSettings Settings;
         GameObject Avatar => Settings ? Settings.GetComponentInParent<VRCAvatarDescriptor>(true)?.gameObject : null;
         List<Choice> choices;
         int direction;
+
+        void OnEnable()
+        {
+            EditorApplication.projectChanged += checks.Clear;
+            AnimationUtility.onCurveWasModified += Invalidate;
+        }
+
+        void OnDisable()
+        {
+            EditorApplication.projectChanged -= checks.Clear;
+            AnimationUtility.onCurveWasModified -= Invalidate;
+        }
+
+        void Invalidate(AnimationClip clip, EditorCurveBinding binding, AnimationUtility.CurveModifiedType change) =>
+            checks.Remove(clip);
 
         internal static void Distance(SerializedProperty property, string label)
         {
@@ -29,6 +45,11 @@ namespace Solris.Nenkorori
             serializedObject.Update();
             EditorGUILayout.PropertyField(serializedObject.FindProperty("displayName"), new GUIContent("メニュー表示名"));
             var slots = serializedObject.FindProperty("poses");
+            if (slots.arraySize != 4)
+            {
+                EditorGUILayout.HelpBox("寝姿勢は4方向必要です。", MessageType.Error);
+                return;
+            }
             choices ??= NenkororiSetup.Catalog(Avatar);
             using (new EditorGUILayout.HorizontalScope())
             {
@@ -80,8 +101,17 @@ namespace Solris.Nenkorori
             EditorGUILayout.PropertyField(pose.FindPropertyRelative("rotation"), new GUIContent("回転補正（°）"));
             serializedObject.ApplyModifiedProperties();
             var preset = (SleepPreset)target;
+            bool ready = true;
+            for (int d = 0; d < preset.poses.Length; d++)
+            {
+                var clip = preset.poses[d].clip;
+                if (!clip) { ready = false; continue; }
+                if (!checks.TryGetValue(clip, out var check)) checks[clip] = check = CheckClip(clip);
+                if (check.type == MessageType.Error) ready = false;
+                if (check.message != null) EditorGUILayout.HelpBox($"{SlotName(preset, d)}　{check.message}", check.type);
+            }
             if (!Avatar) return;
-            using (new EditorGUI.DisabledScope(preset.poses.Any(p => !p.clip)))
+            using (new EditorGUI.DisabledScope(!ready))
                 if (GUILayout.Button("寝返りをプレビュー", GUILayout.Height(26)))
                     NenkororiPreview.Open(Avatar, Settings, preset, direction);
         }

@@ -17,6 +17,7 @@ namespace Solris.Nenkorori
         internal const string LiveHeight = Prefix + "LiveHeight";
         const string Local = "IsLocal", NewPose = Prefix + "NewPose", Rolling = Prefix + "Rolling";
         const string RollMode = Prefix + "RollMode";
+        const string HeadingLocked = Prefix + "HeadingLocked";
         const int Inactive = 0, HeadOnly = 1, WithHeading = 2;
         const float Valid = .001f;
         static readonly string[] HeadInputs = { SleepSensors.Face, SleepSensors.Ear, SleepSensors.Crown };
@@ -327,23 +328,24 @@ namespace Solris.Nenkorori
         static void Heading(AnimatorController fx, SleepSensors sensors, NenkororiSettings settings)
         {
             fx.AddParameter(RollMode, AnimatorControllerParameterType.Int);
+            fx.AddParameter(HeadingLocked, AnimatorControllerParameterType.Bool);
             fx.AddParameter("AFK", AnimatorControllerParameterType.Bool);
             fx.AddParameter("VRMode", AnimatorControllerParameterType.Int);
             fx.AddParameter("TrackingType", AnimatorControllerParameterType.Int);
             var machine = Layer(fx, "Heading");
             var follow = sensors.Heading(false);
             var freeze = sensors.Heading(true);
-            AnimatorState State(string name, int mode, AnimationClip motion)
+            AnimatorState State(string name, int mode, AnimationClip motion, bool locked = false)
             {
                 var state = machine.AddState(name);
                 state.motion = motion;
-                Drive(state, Set(RollMode, mode));
+                Drive(state, Set(RollMode, mode), Set(HeadingLocked, locked ? 1 : 0));
                 return state;
             }
 
             var off = State("Off", Inactive, follow);
             var start = State("Initial pose", HeadOnly, follow);
-            var locked = State("Foot lock", HeadOnly, follow);
+            var locked = State("Foot lock", HeadOnly, follow, locked: true);
             var lost = State("Tracking lost", Inactive, follow);
             var align = State("Align to bed", Inactive, follow);
             var watch = State("Watch heading", WithHeading, freeze);
@@ -424,6 +426,10 @@ namespace Solris.Nenkorori
             // Selection and Heading drivers run after transition evaluation.
             // Cancel directly on their inputs, including the last dwell frame.
             When(machine.AddAnyStateTransition(idle), Check(SelectDirection, NotEqual, 0));
+            // HeadOnly is shared by the initial pose and foot lock. A change of
+            // lock invalidates the pending turn even if RollMode stays the same.
+            When(machine.AddAnyStateTransition(idle), Check(FootLock, If), Check(HeadingLocked, IfNot));
+            When(machine.AddAnyStateTransition(idle), Check(FootLock, IfNot), Check(HeadingLocked, If));
             When(machine.AddAnyStateTransition(idle), Check("AFK", If));
             When(machine.AddAnyStateTransition(idle), Check("VRMode", AnimatorConditionMode.Equals, 1),
                 Check("TrackingType", Less, 3));

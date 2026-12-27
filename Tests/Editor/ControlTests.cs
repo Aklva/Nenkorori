@@ -440,6 +440,53 @@ namespace Solris.Nenkorori.Tests
             Assert.AreEqual(direction == 3 ? 1 : 3, animator.GetInteger(Direction), "next real turn");
         }
 
+        [Test]
+        public void LockChangeCancelsTheLastFrameOfATurn([Values(30, 60, 90, 120)] int fps, [Values] bool locked)
+        {
+            void Frames(int count)
+            {
+                for (int i = 0; i < count; i++) animator.Update(1f / fps);
+            }
+
+            void StartTurn()
+            {
+                animator.SetBool(AutoRoll, false);
+                animator.SetBool(AutoCorrect, false);
+                animator.SetBool(FootLock, locked);
+                animator.SetInteger(Direction, 0);
+                animator.SetFloat(SleepSensors.Ear, .5f);
+                animator.SetFloat(SleepSensors.Face, .95f);
+                animator.SetFloat(SleepSensors.CrownAlongBed, .95f);
+                SetYaw(0);
+                Frames(fps / 5);
+                animator.SetBool(AutoRoll, true);
+                Frames(fps / 2);
+
+                // Each tilt is valid only under the original lock setting.
+                var angle = (locked ? 80 : 38) * Mathf.Deg2Rad;
+                animator.SetFloat(SleepSensors.Ear, .5f + Mathf.Sin(angle) / SleepSensors.DirectionSpan);
+                animator.SetFloat(SleepSensors.Face, .5f + Mathf.Cos(angle) / SleepSensors.DirectionSpan);
+                SetYaw(locked ? 0 : -90);
+            }
+
+            StartTurn();
+            int frame = 0;
+            while (animator.GetInteger(Direction) == 0 && frame < fps / 2)
+            {
+                Frames(1);
+                frame++;
+            }
+            Assert.AreEqual(1, animator.GetInteger(Direction), "control turn");
+            StartTurn();
+            Frames(frame - 1);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
+            animator.SetBool(FootLock, !locked);
+            Frames(1);
+            Assert.AreEqual(0, animator.GetInteger(Direction), "stale commit");
+            Frames(fps / 3);
+            Assert.AreEqual(0, animator.GetInteger(Direction), "after realignment");
+        }
+
         [TestCase("AFK", 2)]
         [TestCase("AFK", 3)]
         [TestCase("TrackingType", 2)]

@@ -19,6 +19,8 @@ namespace Solris.Nenkorori
         const string RollMode = Prefix + "RollMode";
         const int Inactive = 0, HeadOnly = 1, WithHeading = 2;
         const float Valid = .001f;
+        static readonly string[] HeadInputs = { SleepSensors.Face, SleepSensors.Ear, SleepSensors.Crown };
+        static readonly string[] HeadingInputs = { SleepSensors.RootX, SleepSensors.RootZ, SleepSensors.CrownAlongBed };
 
         internal static void Build(AnimatorController controller, Animator avatar, NenkororiSettings settings,
             PoseSample[,] samples, Quaternion neutralFace, AnimationClip[,] originalHeads)
@@ -341,19 +343,18 @@ namespace Solris.Nenkorori
 
             // Only a deliberate start may choose an initial pose by head alone.
             // On reset or unlock, retain the pose and reacquire its world axis.
-            var head = new[] { SleepSensors.Face, SleepSensors.Ear, SleepSensors.Crown };
-            var inputs = head.Concat(new[] { SleepSensors.RootX, SleepSensors.RootZ, SleepSensors.CrownAlongBed }).ToArray();
+            var inputs = HeadInputs.Concat(HeadingInputs).ToArray();
             foreach (var state in new[] { off, lost })
             foreach (var tracking in new[] { Check("VRMode", AnimatorConditionMode.Equals, 0), Check("TrackingType", Greater, 2) })
             {
                 var ready = enabled.Append(Check("AFK", IfNot)).Append(tracking);
                 Go(state, locked, ready.Append(Check(FootLock, If))
-                    .Concat(head.Select(key => Check(key, Greater, Valid))).ToArray());
+                    .Concat(HeadInputs.Select(key => Check(key, Greater, Valid))).ToArray());
                 Go(state, state == off ? start : align, ready.Append(Check(FootLock, IfNot))
                     .Concat(inputs.Select(key => Check(key, Greater, Valid))).ToArray());
             }
             Go(locked, lost, Check(FootLock, IfNot));
-            foreach (var key in head) Go(locked, lost, Check(key, Less, Valid));
+            foreach (var key in HeadInputs) Go(locked, lost, Check(key, Less, Valid));
             // A dropped collision says nothing about tracking or the bed axis.
             // Cancel the dwell without capturing the middle of a turn as forward.
             Go(gap, locked, Check(FootLock, If));
@@ -361,7 +362,8 @@ namespace Solris.Nenkorori
             foreach (var state in new[] { start, align, watch, diagonal, mismatch })
             {
                 Go(state, locked, Check(FootLock, If));
-                var missing = state == start || state == align ? lost : gap;
+                // Retry head-only selection only while the initial pose is undecided.
+                var missing = state == start ? off : state == align ? lost : gap;
                 foreach (var key in inputs) Go(state, missing, Check(key, Less, Valid));
             }
             After(fx, start, align, settings.rollDelay + .12f);
@@ -402,6 +404,16 @@ namespace Solris.Nenkorori
                 When(machine.AddAnyStateTransition(idle), Check(key, IfNot));
             When(machine.AddAnyStateTransition(idle), Check(Correcting, If));
             When(machine.AddAnyStateTransition(idle), Check(RollMode, AnimatorConditionMode.Equals, Inactive));
+            // Selection and Heading drivers run after transition evaluation.
+            // Cancel directly on their inputs, including the last dwell frame.
+            When(machine.AddAnyStateTransition(idle), Check(SelectDirection, NotEqual, 0));
+            When(machine.AddAnyStateTransition(idle), Check("AFK", If));
+            When(machine.AddAnyStateTransition(idle), Check("VRMode", AnimatorConditionMode.Equals, 1),
+                Check("TrackingType", Less, 3));
+            foreach (var key in HeadInputs)
+                When(machine.AddAnyStateTransition(idle), Check(key, Less, Valid));
+            foreach (var key in HeadingInputs)
+                When(machine.AddAnyStateTransition(idle), Check(FootLock, IfNot), Check(key, Less, Valid));
             var commits = new AnimatorState[4];
             for (int d = 0; d < commits.Length; d++)
             {

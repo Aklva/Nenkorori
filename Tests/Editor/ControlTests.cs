@@ -436,15 +436,18 @@ namespace Solris.Nenkorori.Tests
             Assert.AreEqual(direction == 3 ? 1 : 3, animator.GetInteger(Direction), "next real turn");
         }
 
-        [TestCase("AFK")]
-        [TestCase("TrackingType")]
-        public void TrackingLossCancelsDwellAndDoesNotReselectPose(string signal)
+        [TestCase("AFK", 2)]
+        [TestCase("AFK", 3)]
+        [TestCase("TrackingType", 2)]
+        [TestCase("TrackingType", 3)]
+        public void TrackingLossCancelsDwellAndDoesNotReselectPose(string signal, int frames)
         {
             animator.SetInteger("VRMode", 1);
             animator.SetInteger("TrackingType", 3);
             SetYaw(-90);
             animator.SetFloat(SleepSensors.Ear, .94f);
-            Tick(.033f);
+            Tick(frames / 60f);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
             if (signal == "AFK") animator.SetBool("AFK", true);
             else animator.SetInteger("TrackingType", 1);
             Tick(.5f);
@@ -460,18 +463,17 @@ namespace Solris.Nenkorori.Tests
             Assert.IsTrue(Heading.FreezeToWorld);
         }
 
-        [TestCase(SleepSensors.RootX)]
-        [TestCase(SleepSensors.RootZ)]
-        [TestCase(SleepSensors.CrownAlongBed)]
-        [TestCase(SleepSensors.Face)]
-        [TestCase(SleepSensors.Ear)]
-        [TestCase(SleepSensors.Crown)]
-        public void ContactGapCancelsDwellButKeepsTheOriginalHeading(string signal)
+        [Test]
+        public void ContactGapCancelsDwellButKeepsTheOriginalHeading(
+            [Values(SleepSensors.RootX, SleepSensors.RootZ, SleepSensors.CrownAlongBed,
+                SleepSensors.Face, SleepSensors.Ear, SleepSensors.Crown)] string signal,
+            [Values(2, 3)] int frames)
         {
             SetYaw(-90);
             animator.SetFloat(SleepSensors.Ear, .94f);
             animator.SetFloat(SleepSensors.CrownAlongBed, .95f);
-            Tick(.033f);
+            Tick(frames / 60f);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
             float sample = animator.GetFloat(signal);
             animator.SetFloat(signal, 0);
             Tick(.6f);
@@ -482,6 +484,44 @@ namespace Solris.Nenkorori.Tests
             Assert.AreEqual(0, animator.GetInteger(Direction));
             Tick(.15f);
             Assert.AreEqual(1, animator.GetInteger(Direction));
+        }
+
+        [Test]
+        public void LockedRollNeedsOnlyHeadContacts()
+        {
+            animator.SetBool(FootLock, true);
+            animator.SetFloat(SleepSensors.RootX, 0);
+            animator.SetFloat(SleepSensors.RootZ, 0);
+            animator.SetFloat(SleepSensors.CrownAlongBed, 0);
+            Tick(.1f);
+            animator.SetFloat(SleepSensors.Ear, .95f);
+            Tick(3f / 60);
+            animator.SetFloat(SleepSensors.Crown, 0);
+            Tick(.2f);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
+            animator.SetFloat(SleepSensors.Crown, .5f);
+            Tick(.2f);
+            Assert.AreEqual(1, animator.GetInteger(Direction));
+        }
+
+        [TestCase(SleepSensors.RootZ)]
+        [TestCase(SleepSensors.Crown)]
+        public void InitialPoseRestartsAfterOneMissingSample(string signal)
+        {
+            animator.SetBool(AutoRoll, false);
+            Tick(.1f);
+            animator.SetFloat(SleepSensors.Ear, .95f);
+            animator.SetBool(AutoRoll, true);
+            Tick(3f / 60);
+            float value = animator.GetFloat(signal);
+            animator.SetFloat(signal, 0);
+            Tick(1f / 60);
+            animator.SetFloat(signal, value);
+            Tick(2f / 60);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
+            Tick(.4f);
+            Assert.AreEqual(1, animator.GetInteger(Direction));
+            Assert.IsTrue(Heading.FreezeToWorld);
         }
 
         static void SolveConstraints()
@@ -970,12 +1010,14 @@ namespace Solris.Nenkorori.Tests
             Assert.IsFalse(animator.GetBool(Correcting));
         }
 
-        [Test]
-        public void ManualButtonsPersistAfterReleaseAndCancelPendingTurns()
+        [TestCase(2)]
+        [TestCase(3)]
+        public void ManualButtonsPersistAfterReleaseAndCancelPendingTurns(int frames)
         {
             SetYaw(-90);
             animator.SetFloat(SleepSensors.Ear, .93f);
-            Tick(.033f);
+            Tick(frames / 60f);
+            Assert.AreEqual(0, animator.GetInteger(Direction));
             animator.SetInteger(SelectDirection, 4);
             Tick(.1f);
             animator.SetInteger(SelectDirection, 0);

@@ -1,4 +1,5 @@
 using System.Linq;
+using jp.unisakistudio.posingsystem;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -55,6 +56,58 @@ namespace Solris.Nenkorori.Tests
             finally
             {
                 foreach (var preset in presets) Object.DestroyImmediate(preset);
+            }
+        }
+
+        [Test]
+        public void DisabledRolloverUsesTheConfiguredSideOrBundledFallback()
+        {
+            const string path = "Packages/jp.unisakistudio.kawaiiposing/可愛いポーズ.prefab";
+            var source = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+            try
+            {
+                var pose = source.GetComponentInChildren<PosingSystem>(true).defines.SelectMany(g => g.animations)
+                    .First(p => p.animationClip && p.animationClip.name == "SitSleepUp_Straight");
+                var bundled = pose.rolloverSideAnimation;
+                var custom = NenkororiSetup.Catalog(null).First(c => c.Clip.name == "SleepRollSide_Cat").Clip;
+                pose.isRollover = false;
+                foreach (var side in new[] { custom, null })
+                {
+                    pose.rolloverSideAnimation = side;
+                    var preset = NenkororiSetup.Defaults(NenkororiSetup.Catalog(source)).First();
+                    try
+                    {
+                        Assert.AreSame(side ? side : bundled, preset.poses[1].clip);
+                        Assert.AreSame(preset.poses[1].clip, preset.poses[3].clip);
+                        Assert.IsTrue(preset.poses[3].mirror);
+                    }
+                    finally { Object.DestroyImmediate(preset); }
+                }
+            }
+            finally { Object.DestroyImmediate(source); }
+        }
+
+        [Test]
+        public void RestoringDefaultClipsKeepsUserEdits()
+        {
+            var preset = NenkororiSetup.Defaults(NenkororiSetup.Catalog(null)).First();
+            var saved = Object.Instantiate(preset);
+            try
+            {
+                saved.poses[1].clip = saved.poses[3].clip = null;
+                saved.poses[1].position = Vector3.right * .05f;
+                saved.poses[0].clip = preset.poses[2].clip;
+                NenkororiSetup.RestoreMissingClips(saved, preset);
+                Assert.AreSame(preset.poses[1].clip, saved.poses[1].clip);
+                Assert.AreSame(preset.poses[3].clip, saved.poses[3].clip);
+                Assert.IsTrue(saved.poses[3].mirror);
+                Assert.AreEqual(Vector3.right * .05f, saved.poses[1].position);
+                Assert.AreSame(preset.poses[2].clip, saved.poses[0].clip);
+            }
+            finally
+            {
+                Object.DestroyImmediate(saved);
+                Object.DestroyImmediate(preset);
             }
         }
 

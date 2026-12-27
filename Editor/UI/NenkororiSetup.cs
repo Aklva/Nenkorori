@@ -58,7 +58,7 @@ namespace Solris.Nenkorori
             {
                 if (item.animationClip is AnimationClip clip && clip)
                     choices.Add(new Choice(clip, item.displayName, group.menuName, item.previewImage ? item.previewImage : item.icon,
-                        item.isRollover ? item.rolloverSideAnimation : null));
+                        item.rolloverSideAnimation));
                 if (item.rolloverSideAnimation)
                     choices.Add(new Choice(item.rolloverSideAnimation, item.displayName + "の横向き", "寝返り用", null));
             }
@@ -84,16 +84,21 @@ namespace Solris.Nenkorori
         // Clip names are stable across the localized and user-renamed pose menus.
         internal static IEnumerable<SleepPreset> Defaults(List<Choice> choices)
         {
-            Choice Find(string name) => choices.Find(c => c.Clip.name == name);
+            var bundled = Catalog(null);
+            Choice Default(string name) => bundled.Find(c => c.Clip.name == name);
+            Choice Find(string name) => choices.Find(c => c.Clip.name == name) ?? Default(name);
             SleepPreset Make(string name, string back, string prone, string left = null, string right = null)
             {
                 var preset = ScriptableObject.CreateInstance<SleepPreset>();
                 preset.displayName = name;
-                var center = Find("SitSleepUp_" + back);
+                var centerName = "SitSleepUp_" + back;
+                var center = Find(centerName);
+                var side = center?.Side;
+                if (!side && left == null) side = Default(centerName)?.Side;
                 preset.poses[0].clip = center?.Clip;
-                preset.poses[1].clip = left == null ? center?.Side : Find(left)?.Clip;
+                preset.poses[1].clip = left == null ? side : Find(left)?.Clip;
                 preset.poses[2].clip = Find("SitSleepDown_" + prone)?.Clip;
-                preset.poses[3].clip = right == null ? center?.Side : Find(right)?.Clip;
+                preset.poses[3].clip = right == null ? side : Find(right)?.Clip;
                 preset.poses[3].mirror = right == null;
                 return preset;
             }
@@ -105,6 +110,19 @@ namespace Solris.Nenkorori
             yield return Make("抱きつき", "Dakishime", "Huse", "SitSleepUp_NekoLeft", "SitSleepUp_NekoRight");
         }
 
+        // Previously, turning off rollover could leave both side slots empty
+        // in the shared default asset. Keep existing clips and adjustments.
+        internal static void RestoreMissingClips(SleepPreset saved, SleepPreset preset)
+        {
+            for (int d = 0; d < preset.poses.Length; d++)
+            {
+                if (saved.poses[d].clip || !preset.poses[d].clip) continue;
+                Undo.RecordObject(saved, "標準プリセットの未設定ポーズを補完");
+                saved.poses[d].clip = preset.poses[d].clip;
+                EditorUtility.SetDirty(saved);
+            }
+        }
+
         internal static void AddDefaults(NenkororiSettings settings, List<Choice> choices)
         {
             if (!AssetDatabase.IsValidFolder("Assets/Nenkorori")) AssetDatabase.CreateFolder("Assets", "Nenkorori");
@@ -114,7 +132,11 @@ namespace Solris.Nenkorori
             {
                 var path = $"{Folder}/{preset.displayName}.asset";
                 var saved = AssetDatabase.LoadAssetAtPath<SleepPreset>(path);
-                if (saved) Object.DestroyImmediate(preset);
+                if (saved)
+                {
+                    RestoreMissingClips(saved, preset);
+                    Object.DestroyImmediate(preset);
+                }
                 else
                 {
                     AssetDatabase.CreateAsset(preset, AssetDatabase.GenerateUniqueAssetPath(path));

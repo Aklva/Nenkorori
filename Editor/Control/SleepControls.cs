@@ -213,20 +213,26 @@ namespace Solris.Nenkorori
             var idle = machine.AddState("Off");
             var follow = machine.AddState("Sample height");
             var repeat = machine.AddState("Refresh height");
+            var gap = machine.AddState("Keep last height");
             var held = machine.AddState("Anchored");
             var valid = Check(LiveHeight, Greater, Valid);
             When(machine.AddAnyStateTransition(idle), Check(Enabled, IfNot));
-            Go(idle, follow, Check(Local, If), Check(Enabled, If), Check(FootLock, IfNot), valid);
-            Go(held, follow, Check(FootLock, IfNot), valid);
-            Go(held, idle, Check(FootLock, IfNot), Check(LiveHeight, Less, Valid));
+            // A pre-locked start still needs the first reading of this session.
+            Go(idle, follow, Check(Local, If), Check(Enabled, If), valid);
+            Go(idle, gap, Check(Local, If), Check(Enabled, If), Check(FootLock, IfNot));
+            Go(gap, follow, Check(FootLock, IfNot), valid);
+            void Release(AnimatorState state)
+            {
+                Go(state, follow, Check(FootLock, IfNot), valid);
+                Go(state, gap, Check(FootLock, IfNot));
+            }
+            Release(held);
             Parameter Sample() => new() { name = FreeHeight, type = Change.Copy, source = LiveHeight };
             Drive(follow, Sample());
             Drive(repeat, Sample());
-            Go(follow, idle, Check(LiveHeight, Less, Valid));
-            Go(repeat, idle, Check(LiveHeight, Less, Valid));
 
-            // Capture the ankle height just once. Keep a separate free height so
-            // blending between locked and free clips never changes its units.
+            // The free tree already displays the last valid sample. Latch that
+            // height once, even if contact is lost on the frame of the lock.
             for (int p = 0; p < samples.GetLength(0); p++)
             for (int d = 0; d < 4; d++)
             {
@@ -234,18 +240,19 @@ namespace Solris.Nenkorori
                 var sample = samples[p, d];
                 float offset = (sample.feet.y - sample.head.y + settings.presets[p].poses[d].position.y)
                     / (MaxHeight - MinHeight);
-                Drive(capture, Sample(), new Parameter
-                    {
-                        name = Height, type = Change.Copy, source = LiveHeight, convertRange = true,
-                        sourceMin = -offset, sourceMax = 1 - offset, destMin = 0, destMax = 1
-                    });
-                foreach (var state in new[] { idle, follow, repeat })
-                    Go(state, capture, Check(Local, If), Check(Enabled, If), Check(FootLock, If), valid,
+                Drive(capture, new Parameter
+                {
+                    name = Height, type = Change.Copy, source = FreeHeight, convertRange = true,
+                    sourceMin = -offset, sourceMax = 1 - offset, destMin = 0, destMax = 1
+                });
+                foreach (var state in new[] { follow, repeat, gap })
+                    Go(state, capture, Check(FootLock, If),
                         Check(Preset, AnimatorConditionMode.Equals, p), Check(Direction, AnimatorConditionMode.Equals, d));
                 Go(capture, held, Check(FootLock, If));
-                Go(capture, follow, Check(FootLock, IfNot), valid);
-                Go(capture, idle, Check(FootLock, IfNot), Check(LiveHeight, Less, Valid));
+                Release(capture);
             }
+            Go(follow, gap, Check(LiveHeight, Less, Valid));
+            Go(repeat, gap, Check(LiveHeight, Less, Valid));
             After(fx, follow, repeat, 1f / 30);
             After(fx, repeat, follow, 1f / 30);
         }

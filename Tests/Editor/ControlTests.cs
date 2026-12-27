@@ -884,6 +884,7 @@ namespace Solris.Nenkorori.Tests
             animator.SetFloat(SleepControls.LiveHeight, .6f);
             Tick(.2f);
             Assert.AreEqual(3, animator.GetInteger(AnchorDirection));
+            Assert.That(animator.GetFloat(Height), Is.EqualTo(.5f).Within(.001f));
         }
 
         [Test]
@@ -898,6 +899,27 @@ namespace Solris.Nenkorori.Tests
             animator.SetFloat(SleepSensors.Pitch, 0);
             Tick(.8f);
             Assert.IsFalse(animator.GetBool(Correcting));
+        }
+
+        [TestCase(0)]
+        [TestCase(.1f)]
+        public void LockDuringHeightLossUsesTheDisplayedPoseUntilRelease(float gap)
+        {
+            foreach (float height in new[] { .65f, .35f })
+            {
+                animator.SetBool(FootLock, false);
+                animator.SetFloat(SleepControls.LiveHeight, height);
+                Tick(.2f);
+                animator.SetFloat(SleepControls.LiveHeight, 0);
+                Tick(gap);
+                animator.SetBool(FootLock, true);
+                Tick(.1f);
+                // The ankles are 20 cm below the head, with a +2 cm slot adjustment.
+                Assert.That(animator.GetFloat(Height), Is.EqualTo(height - .09f).Within(.001f));
+                animator.SetFloat(SleepControls.LiveHeight, .8f);
+                Tick(.2f);
+                Assert.That(animator.GetFloat(Height), Is.EqualTo(height - .09f).Within(.001f));
+            }
         }
 
         [Test]

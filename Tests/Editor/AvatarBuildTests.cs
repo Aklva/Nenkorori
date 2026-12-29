@@ -74,7 +74,7 @@ namespace Solris.Nenkorori.Tests
                     Assert.IsTrue(HasSleepSwitch(breath));
                     Assert.IsFalse(layers.Any(l => l.name == "Nenkorori Breathing"));
                 }
-                Assert.AreEqual(18, root.GetComponentsInChildren<VRCContactReceiver>(true)
+                Assert.AreEqual(20, root.GetComponentsInChildren<VRCContactReceiver>(true)
                     .Count(c => c.parameter.StartsWith(Prefix)));
                 Assert.AreEqual(34, descriptor.expressionParameters.parameters
                     .Where(p => p.networkSynced && p.name.StartsWith(Prefix))

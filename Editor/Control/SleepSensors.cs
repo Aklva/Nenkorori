@@ -15,6 +15,7 @@ namespace Solris.Nenkorori
         internal const string Crown = Prefix + "CrownUp";
         internal const string RootX = Prefix + "RootX", RootZ = Prefix + "RootZ";
         internal const string CrownAlongBed = Prefix + "CrownAlongBed";
+        internal const string CrownX = Prefix + "CrownX", CrownBack = Prefix + "CrownBack";
         internal const string HeadTurn = Prefix + "HeadTurn", ChestTurn = Prefix + "ChestTurn",
             HipTurn = Prefix + "HipTurn";
         internal const string Pitch = Prefix + "Pitch";
@@ -75,6 +76,9 @@ namespace Solris.Nenkorori
             }
             var crown = Sender(face, Vector3.up * Arm);
             Receiver(axes, crown, Crown, Vector3.up, Arm * DirectionSpan);
+            // Unlike the frozen reference, these two axes turn with the avatar.
+            Receiver(axes, crown, CrownX, Vector3.right, Arm * DirectionSpan);
+            Receiver(axes, crown, CrownBack, Vector3.back, Arm * DirectionSpan);
 
             // All directions share one origin. Only the reference rotation freezes.
             headingSource = Child(probes, "Bed axis");

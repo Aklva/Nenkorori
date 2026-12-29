@@ -338,13 +338,13 @@ namespace Solris.Nenkorori.Tests
             Assert.AreEqual(0, animator.GetInteger(Direction));
         }
 
-        [TestCase(60)]
-        [TestCase(-60)]
-        [TestCase(90)]
-        [TestCase(-90)]
-        public void TurningWithARaisedHeadOrSnappingWithATiltedHeadKeepsTheBack(float yaw)
+        [TestCase(60, 38)]
+        [TestCase(-60, 38)]
+        [TestCase(90, 45)]
+        [TestCase(-90, 45)]
+        public void TurningWithARaisedHeadOrSnappingWithATiltedHeadKeepsTheBack(float yaw, float tilt)
         {
-            var tilted = Quaternion.AngleAxis(-Mathf.Sign(yaw) * 38, Vector3.forward);
+            var tilted = Quaternion.AngleAxis(-Mathf.Sign(yaw) * tilt, Vector3.forward);
             SampleHead(Vector3.zero, tilted.eulerAngles, yaw);
             Tick(.12f);
             Assert.AreEqual(0, animator.GetInteger(Direction));
@@ -354,6 +354,27 @@ namespace Solris.Nenkorori.Tests
                 Tick(1f / 60);
                 Assert.AreEqual(0, animator.GetInteger(Direction));
             }
+        }
+
+        [TestCase(1)]
+        [TestCase(-1)]
+        public void RecoveringAgainstAStaleHeadingRequiresMatchingCrownAndFullTilt(int sign)
+        {
+            void Hold(float ear, float crown)
+            {
+                var head = Quaternion.Euler(0, crown, 0) * Quaternion.AngleAxis(ear, Vector3.forward)
+                    * Quaternion.Euler(-90, 0, 0);
+                SampleHead(Vector3.zero, head.eulerAngles);
+                Tick(.25f);
+            }
+            Hold(sign * 75, 0);
+            Assert.Zero(animator.GetInteger(Direction), "head alone");
+            Hold(sign * 75, -sign * 90);
+            Assert.Zero(animator.GetInteger(Direction), "wrong side");
+            Hold(sign * 55, sign * 90);
+            Assert.Zero(animator.GetInteger(Direction), "shallow tilt");
+            Hold(sign * 65, sign * 90);
+            Assert.AreEqual(sign == 1 ? 1 : 3, animator.GetInteger(Direction));
         }
 
         [TestCase(1)]
@@ -517,6 +538,7 @@ namespace Solris.Nenkorori.Tests
         [Test]
         public void ContactGapCancelsDwellButKeepsTheOriginalHeading(
             [Values(SleepSensors.RootX, SleepSensors.RootZ, SleepSensors.CrownAlongBed,
+                SleepSensors.CrownX, SleepSensors.CrownBack,
                 SleepSensors.Face, SleepSensors.Ear, SleepSensors.Crown)] string signal,
             [Values(2, 3)] int frames)
         {
@@ -579,6 +601,62 @@ namespace Solris.Nenkorori.Tests
         {
             VRCDynamicsScheduler.UpdateConstraints(true);
             VRCDynamicsScheduler.CompleteDynamicsFrame();
+        }
+
+        [TestCase(0, 0, 0, 2, false)]
+        [TestCase(0, 0, 0, 60, true)]
+        [TestCase(30, -15, 0, 60, false)]
+        [TestCase(30, 0, 30, 60, false)]
+        public void RepeatedRollsRecoverFromAnEarlyOrObliqueHeading(float initialYaw, float pillowYaw,
+            float elevation, int startFrames, bool interrupt)
+        {
+            animator.SetBool(AutoRoll, false);
+            animator.SetInteger("VRMode", 1);
+            animator.SetInteger("TrackingType", 3);
+            Tick(.1f);
+            var head = settings.transform.Find("Head");
+            foreach (var constraint in sensors.root.GetComponentsInChildren<VRCConstraintBase>())
+                constraint.SendMessage("Start");
+            void Frame(float tilt, float yaw)
+            {
+                settings.transform.rotation = Quaternion.Euler(0, yaw, 0);
+                head.rotation = Quaternion.Euler(elevation, pillowYaw, 0) *
+                    Quaternion.AngleAxis(tilt, Vector3.forward) * Quaternion.Euler(-90, 0, 0);
+                SolveConstraints();
+                ReadContacts();
+                Tick(1f / 60);
+            }
+            Frame(0, initialYaw);
+            animator.SetBool(AutoRoll, true);
+            for (int i = 0; i < startFrames; i++) Frame(0, initialYaw);
+
+            // The root turns before the ear. A bad capture used to make each
+            // successive side the new zero, even at full tilt.
+            float from = 0;
+            for (int turn = 0; turn < 6; turn++)
+            {
+                int sign = turn % 2 == 0 ? 1 : -1;
+                int frames = initialYaw != 0 ? 108 : from == 0 ? 60 : 120;
+                for (int i = 1; i <= frames; i++)
+                {
+                    if (interrupt && turn == 2 && (i == 14 || i == 18))
+                        animator.SetInteger("TrackingType", i == 14 ? 1 : 3);
+                    float tilt = Mathf.Lerp(from, sign * 75, (float)i / frames);
+                    float yaw = initialYaw != 0 ? Mathf.Lerp(initialYaw, -sign * 90, i / 27f)
+                        : Mathf.Clamp(-6 * tilt, -90, 90);
+                    Frame(tilt, yaw);
+                }
+                for (int i = 0; i < 45; i++) Frame(sign * 75, -sign * 90);
+                Assert.AreEqual(sign == 1 ? 1 : 3, animator.GetInteger(Direction), "turn " + turn);
+                Assert.That(Quaternion.Angle(Heading.transform.rotation, Quaternion.Euler(0, initialYaw, 0)),
+                    Is.LessThan(.2f), "bed axis after turn " + turn);
+                from = sign * 75;
+                if (initialYaw == 0 && !(interrupt && turn == 1)) continue;
+                for (int i = 1; i <= 108; i++)
+                    Frame(Mathf.Lerp(from, 0, i / 108f), Mathf.Lerp(-sign * 90, initialYaw, i / 27f));
+                Assert.Zero(animator.GetInteger(Direction), "return " + turn);
+                from = 0;
+            }
         }
 
         [TestCase(1f, 0f)]

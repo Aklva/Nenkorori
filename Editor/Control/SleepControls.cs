@@ -21,7 +21,11 @@ namespace Solris.Nenkorori
         const int Inactive = 0, HeadOnly = 1, WithHeading = 2;
         const float Valid = .001f;
         static readonly string[] HeadInputs = { SleepSensors.Face, SleepSensors.Ear, SleepSensors.Crown };
-        static readonly string[] HeadingInputs = { SleepSensors.RootX, SleepSensors.RootZ, SleepSensors.CrownAlongBed };
+        static readonly string[] HeadingInputs =
+        {
+            SleepSensors.RootX, SleepSensors.RootZ, SleepSensors.CrownAlongBed,
+            SleepSensors.CrownX, SleepSensors.CrownBack
+        };
 
         internal static void Build(AnimatorController controller, Animator avatar, NenkororiSettings settings,
             PoseSample[,] samples, Quaternion neutralFace, AnimationClip[,] originalHeads)
@@ -304,11 +308,15 @@ namespace Solris.Nenkorori
 
         // Root yaw is the inverse of the pose's quarter-turn compensation.
         // Leave a ten-degree gap at each diagonal so adjacent poses cannot alternate.
-        static AnimatorCondition Facing(int direction)
+        static AnimatorCondition Facing(int direction, bool fromCrown = false, float tolerance = 40)
         {
-            float limit = Mathf.Cos(40 * Mathf.Deg2Rad) / SleepSensors.DirectionSpan;
+            // When the crown points to the pillow, its avatar-local (x, -z)
+            // equals the root's (sin yaw, cos yaw) in bed space.
+            float limit = Mathf.Cos(tolerance * Mathf.Deg2Rad) / SleepSensors.DirectionSpan;
+            string x = fromCrown ? SleepSensors.CrownX : SleepSensors.RootX;
+            string z = fromCrown ? SleepSensors.CrownBack : SleepSensors.RootZ;
             bool positive = direction == 0 || direction == 3;
-            return Check(direction % 2 == 0 ? SleepSensors.RootZ : SleepSensors.RootX,
+            return Check(direction % 2 == 0 ? z : x,
                 positive ? Greater : Less, positive ? .5f + limit : .5f - limit);
         }
 
@@ -320,10 +328,11 @@ namespace Solris.Nenkorori
                 _ => throw new System.ArgumentOutOfRangeException(nameof(bound))
             }, bound.threshold);
 
-        // Keep this cone narrower than the 50 degrees needed to enter a
-        // lateral heading. A snap turns the crown by the same angle as the root.
-        static AnimatorCondition AlongBed() => Check(SleepSensors.CrownAlongBed, Greater,
-            .5f + Mathf.Cos(40 * Mathf.Deg2Rad) / SleepSensors.DirectionSpan);
+        // Only a known world heading can disambiguate a crown in the diagonal gap.
+        static AnimatorCondition SupportsTurn(int direction) => Facing(direction, fromCrown: true, tolerance: 50);
+
+        static AnimatorCondition AlongBed(float tolerance = 40) => Check(SleepSensors.CrownAlongBed, Greater,
+            .5f + Mathf.Cos(tolerance * Mathf.Deg2Rad) / SleepSensors.DirectionSpan);
 
         static void Heading(AnimatorController fx, SleepSensors sensors, NenkororiSettings settings)
         {
@@ -402,7 +411,11 @@ namespace Solris.Nenkorori
             for (int d = 0; d < 4; d++)
             {
                 Go(diagonal, watch, Facing(d));
-                Go(watch, mismatch, Check(Direction, NotEqual, d), Facing(d), offAxis, Check(Rolling, IfNot));
+                // A snap preserves the crown relative to the root. If the crown
+                // instead supports the new heading, wait for the tilt to catch up.
+                Go(watch, mismatch, Check(Direction, NotEqual, d), Facing(d), offAxis,
+                    Opposite(SupportsTurn(d)), Check(Rolling, IfNot));
+                Go(mismatch, watch, Facing(d), SupportsTurn(d));
                 Go(mismatch, watch, Check(Direction, AnimatorConditionMode.Equals, d), Facing(d));
             }
             After(fx, diagonal, align, 1.2f);
@@ -460,13 +473,13 @@ namespace Solris.Nenkorori
                     enter.AddCondition(bound.mode, bound.threshold, bound.parameter);
                     Go(candidate, idle, Opposite(bound));
                 }
-                if (mode == WithHeading && requireHeading)
+                void Bound(AnimatorCondition condition)
                 {
-                    var facing = Facing(d);
-                    Require(facing);
-                    if (facing.mode == Less) Require(Check(facing.parameter, Greater, Valid));
+                    if (condition.mode == Less) Require(Check(condition.parameter, Greater, Valid));
+                    Require(condition);
                 }
-                foreach (var bound in bounds) Require(bound);
+                if (mode == WithHeading && requireHeading) Bound(Facing(d));
+                foreach (var bound in bounds) Bound(bound);
                 After(fx, candidate, commits[d], settings.rollDelay);
             }
 
@@ -480,27 +493,36 @@ namespace Solris.Nenkorori
                 float release = Mathf.Max(2, prone - 5);
                 Detect(mode, 0, "upright", false, Check(SleepSensors.Crown, Greater, Projection(50)),
                     Check(SleepSensors.Face, Greater, Projection(-release)));
-                Detect(mode, 2, "prone", true, Check(SleepSensors.Face, Greater, Valid),
+                Detect(mode, 2, "prone", true,
                     Check(SleepSensors.Face, Less, Projection(-prone)),
                     Check(SleepSensors.Ear, Greater, Projection(-sideRelease)),
                     Check(SleepSensors.Ear, Less, Projection(sideRelease)));
-                Detect(mode, 0, "back", true, Check(SleepSensors.Face, Greater, Projection(settings.backAngle)));
-                Detect(mode, 1, "left", true, Check(SleepSensors.Ear, Greater, Projection(settings.rollAngle)));
-                Detect(mode, 3, "right", true, Check(SleepSensors.Ear, Greater, Valid),
-                    Check(SleepSensors.Ear, Less, Projection(-settings.rollAngle)));
             }
 
-            // A snap rotates the crown away from the bed. Accept a lighter
-            // tilt only while lying along it, never while sitting up.
-            if (settings.turnConfirmationPercent == 100) return;
-            var alongBed = AlongBed();
-            var lying = Check(SleepSensors.Crown, Less, Projection(49));
-            Detect(WithHeading, 0, "shallow back", true, alongBed,
-                Check(SleepSensors.Face, Greater, Projection(Confirm(settings.backAngle))));
-            Detect(WithHeading, 1, "shallow left", true, alongBed, lying,
-                Check(SleepSensors.Ear, Greater, Projection(Confirm(settings.rollAngle))));
-            Detect(WithHeading, 3, "shallow right", true, alongBed, lying, Check(SleepSensors.Ear, Greater, Valid),
-                Check(SleepSensors.Ear, Less, Projection(-Confirm(settings.rollAngle))));
+            void LyingPose(int d, string label, string sensor, float angle)
+            {
+                AnimatorCondition Tilt(float degrees) =>
+                    Check(sensor, d == 3 ? Less : Greater, Projection(d == 3 ? -degrees : degrees));
+                Detect(HeadOnly, d, label, false, Tilt(angle));
+                Detect(WithHeading, d, label, true, Tilt(angle));
+
+                // Entry or tracking recovery can freeze a side as forward. Only
+                // override that reference with full tilt and a clear local axis.
+                // Heading will then realign using the committed pose.
+                Detect(WithHeading, d, "recover " + label, false, Opposite(AlongBed()),
+                    Facing(d, fromCrown: true), Tilt(angle));
+
+                if (settings.turnConfirmationPercent == 100) return;
+                var shallow = Tilt(Confirm(angle));
+                Detect(WithHeading, d, "shallow " + label, true, AlongBed(), shallow);
+                // Widen the horizontal allowance only. An upright head tilted
+                // 45 degrees can otherwise meet both projections during a snap.
+                Detect(WithHeading, d, "oblique " + label, true, AlongBed(50), SupportsTurn(d),
+                    Check(SleepSensors.Crown, Less, Projection(40)), shallow);
+            }
+            LyingPose(0, "back", SleepSensors.Face, settings.backAngle);
+            LyingPose(1, "left", SleepSensors.Ear, settings.rollAngle);
+            LyingPose(3, "right", SleepSensors.Ear, settings.rollAngle);
         }
 
         static void Correction(AnimatorController fx, NenkororiSettings settings)
